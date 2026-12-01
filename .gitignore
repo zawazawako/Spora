@@ -1,0 +1,11 @@
+build/
+.vs/
+*.user
+*.png
+*.html
+
+# internal design references, not distributed
+ui_ref/
+
+# Local release staging (binaries + zips)
+release/
