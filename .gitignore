@@ -7,5 +7,12 @@ build/
 # internal design references, not distributed
 ui_ref/
 
+# Internal documents: kept on disk, never committed
+/directions/
+/PLAN.md
+/docs/DEVELOPMENT_INVENTORY.md
+/AGENTS.md
+/CLAUDE.md
+
 # Local release staging (binaries + zips)
 release/

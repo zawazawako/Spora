@@ -1,5 +1,29 @@
 # Spora TESTLOG
 
+## 0.1.0 Development continues on the public history
+
+Date: 2026-12-01
+
+User decision (2026-12-01): after the beta, develop on the public history as
+`main` and drop the snapshot step; some commit history may be left behind.
+
+Implementation status:
+
+- The former development history is kept locally as the branch `dev-history`
+  (last commit `36619b4`, the same release record as `5287fc9`). It is never
+  published. Commit numbers cited in the entries below, except `77bca94` and
+  `5287fc9`, belong to it.
+- `main` now continues from the public snapshot `77bca94`. The switch moved
+  only the branch and the index; the working tree was not touched.
+- The internal documents (`directions/`, `PLAN.md`,
+  `docs/DEVELOPMENT_INVENTORY.md`, `AGENTS.md`, `CLAUDE.md`) stay on disk and
+  are listed in `.gitignore`. From now on they are not versioned.
+- `scripts/publish-snapshot.ps1` is removed, `remote.origin.push` is unset, and
+  `main` tracks `origin/main`; `main` is pushed directly once approved.
+- The local `.git/hooks/pre-push` stays: it still refuses anything that
+  contains `dev-history`'s root `600c639` or an internal document, including
+  the local tag `pre-ui-redesign` and the branch `ui-redesign`.
+
 ## 0.1.0 Beta published as a GitHub pre-release
 
 Date: 2026-12-01
