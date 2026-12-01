@@ -1,5 +1,51 @@
 # Spora TESTLOG
 
+## 0.1.0 Beta published as a GitHub pre-release
+
+Date: 2026-12-01
+
+User decisions (2026-12-01):
+
+- Remove the third-party product name from the public history as well: the
+  first snapshot `e83fc4c` is replaced by a new root snapshot, with a force
+  push guarded by a lease. The repository had no forks, stars or watchers.
+- Publish the beta (snapshot, tag, pushes, release) as proposed, and afterwards
+  develop on the public history as `main`.
+
+Publication:
+
+- New root snapshot `77bca94` "Spora 0.1.0 beta source", taken from `90dd397`:
+  72 files, differing from `90dd397` only by the 30 internal files. A scan of
+  its tree found no internal path, third-party product name, email address,
+  personal name, Windows user name or home path.
+- Annotated tag `v0.1.0` "Spora 0.1.0 beta" (tag object `6b05381`) on
+  `77bca94`.
+- `git push --force-with-lease=refs/heads/main:e83fc4c origin
+  refs/heads/public:refs/heads/main` replaced `e83fc4c`, then
+  `git push origin refs/tags/v0.1.0` pushed the tag alone. `pre-ui-redesign`
+  stays local.
+- `gh release create v0.1.0 --verify-tag --prerelease --title "Spora 0.1.0 beta"`
+  with RELEASE_NOTES.md without its heading as the body, and the two ZIPs and
+  `SHA256SUMS.txt` as assets.
+- Release: https://github.com/zawazawako/Spora/releases/tag/v0.1.0
+  (pre-release, not a draft, published 2026-12-01T14:31:25Z).
+
+Verification:
+
+- `git ls-remote origin`: `main` and `v0.1.0^{}` both at `77bca94`, the only
+  branch and the only tag. Default branch `main`.
+- `gh release download v0.1.0` into an empty folder: the three files have the
+  uploaded sizes, both ZIPs match `SHA256SUMS.txt`, and `SHA256SUMS.txt` is
+  identical to the local one. The release body matches RELEASE_NOTES.md.
+- `e83fc4c` is on no branch any more, but GitHub still serves it by its hash
+  (the commits API answers for it). Removing it entirely needs a request to
+  GitHub Support.
+
+User checks:
+
+- Open the release page: pre-release label, title, body and the three assets.
+- Optionally, download the VST3 ZIP from the page and install it on another PC.
+
 ## 0.1.0 Beta packages for the GitHub pre-release
 
 Date: 2026-12-01
