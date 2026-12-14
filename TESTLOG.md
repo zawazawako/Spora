@@ -1,5 +1,59 @@
 # Spora TESTLOG
 
+## 0.1.0 Freeze-after-mute probe and reference renders (local branch)
+
+Date: 2026-12-15
+
+Branch `prep/2026-12-15`, not pushed. Test harnesses only; the plugin's code is
+unchanged, so no audio changes.
+
+User request (2026-12-15): prepare the Freeze-after-mute investigation (issue 2
+of 2026-12-01, now also seen in Ableton Live on the test PC) without fixing it,
+and build a byte-identical output check before refactoring.
+
+`SporaFreezeMuteProbe` (`Tests/FreezeMuteProbe.cpp`, `532a438`):
+
+- Drives the engine through play -> Freeze 1 ON -> input stops -> mute ->
+  Freeze 1 OFF -> unmute, with four host behaviours during the mute (stop
+  calling process; stop and prepare again; stop and call `SporaEngine::reset()`
+  as a reference; keep processing and discard the output), two noise floors,
+  four parameter sets and mutes of 2 s and 10 s. Every case also runs a control
+  with Freeze never on. `--wav <dir>` writes what a listener hears.
+- Result: the Freeze sound returns only when the host stops calling process.
+  With default parameters it plays at -33.0 / -38.1 / -50.4 dBFS RMS in the
+  0-50 ms / 50-250 ms / 250 ms-1 s after the unmute (-30.8 dBFS before the mute),
+  7 grains are fired from the fading slot after the unmute, the control stays
+  silent, and the mute length does not matter. A host that keeps processing
+  never brings it back, with Feed 0.6 or Release at maximum either; with
+  Release at maximum the control is as loud, which is the Release hold of live
+  material, not Freeze. Hypothesis A of 2026-12-01 holds; hypothesis B is not
+  reproduced.
+- Not yet checked: whether Waveform and Live actually stop processing a muted
+  track. Log: `build/freeze-mute-probe.log`.
+
+`SporaGoldenRender` (`Tests/GoldenRender.cpp`, `2b5f3e0`):
+
+- Renders ten fixed scenarios through the processor without its editor
+  (default, automation of every parameter, Freeze cycles, Release hold, Feed and
+  Haze at maximum at 44.1 kHz/64, Sync at 96 kHz/512, irregular block sizes,
+  Panic, hot output into the soft clip, mono input). Inputs are formulas or
+  fixed-seed noise; the engine's generator already has a fixed seed.
+  `--write <dir>` stores the output, `--compare <dir>` reports identical or the
+  first differing frame and the difference in dB relative to the reference,
+  `--self-check` renders twice, `--input-dir` adds WAV recordings.
+- Checks: `--self-check` repeatable for all ten; a second process compared
+  identical with the written reference. A window change of 0.02 % in
+  `GrainEngine` was reported in nine scenarios at -81 to -89 dB; a soft-clip
+  knee change was reported only in the hot-output scenario (-94 dB), which is why
+  that scenario exists. Both changes were reverted and the comparison was
+  identical again.
+- Like the other harnesses it is built without LTO; compare builds made with
+  the same compiler and settings only.
+
+Build status (agent): Release, 0 errors. New targets add no warnings of their
+own; `PluginProcessor.cpp:200` C4458 (`playHead` hides a member) shows in the
+new target and the C4819 code-page warnings are as before.
+
 ## 0.1.0 Development continues on the public history
 
 Date: 2026-12-01
