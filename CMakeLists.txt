@@ -144,6 +144,32 @@ target_link_libraries(SporaValidationTest
     PUBLIC
         juce::juce_recommended_config_flags)
 
+# Offline probe for the Freeze-after-mute issue: drives SporaEngine through
+# play -> Freeze ON -> mute -> Freeze OFF -> unmute under several host behaviours.
+# Observation only; never linked into Spora.
+juce_add_console_app(SporaFreezeMuteProbe PRODUCT_NAME "SporaFreezeMuteProbe")
+target_sources(SporaFreezeMuteProbe
+    PRIVATE
+        Tests/FreezeMuteProbe.cpp
+        Source/engine/SporaEngine.cpp
+        Source/engine/GrainEngine.cpp
+        Source/engine/GrainScheduler.cpp
+        Source/engine/AgeChain.cpp
+        Source/engine/HazeDiffuser.cpp
+        Source/engine/FreezeSlots.cpp)
+target_include_directories(SporaFreezeMuteProbe PRIVATE Source)
+target_compile_definitions(SporaFreezeMuteProbe
+    PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0)
+target_link_libraries(SporaFreezeMuteProbe
+    PRIVATE
+        juce::juce_audio_basics
+        juce::juce_audio_formats
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
 # Processor-wrapper validation without constructing the GUI. Product builds do not
 # define SPORA_HEADLESS_PROCESSOR_TEST and retain their normal editor path.
 juce_add_console_app(SporaProcessorTest PRODUCT_NAME "SporaProcessorTest")
