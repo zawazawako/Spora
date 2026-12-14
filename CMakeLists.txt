@@ -170,6 +170,36 @@ target_link_libraries(SporaFreezeMuteProbe
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags)
 
+# Reference renders for refactoring: fixed inputs through the real processor
+# (without its editor), written once and compared byte for byte afterwards.
+# Built without LTO, like the other test harnesses.
+juce_add_console_app(SporaGoldenRender PRODUCT_NAME "SporaGoldenRender")
+target_sources(SporaGoldenRender
+    PRIVATE
+        Tests/GoldenRender.cpp
+        Source/PluginProcessor.cpp
+        Source/PresetManager.cpp
+        Source/engine/SporaEngine.cpp
+        Source/engine/GrainEngine.cpp
+        Source/engine/GrainScheduler.cpp
+        Source/engine/AgeChain.cpp
+        Source/engine/HazeDiffuser.cpp
+        Source/engine/FreezeSlots.cpp)
+target_include_directories(SporaGoldenRender PRIVATE Source)
+target_compile_definitions(SporaGoldenRender
+    PRIVATE
+        SPORA_HEADLESS_PROCESSOR_TEST=1
+        JucePlugin_Name="SporaGoldenRender"
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0)
+target_link_libraries(SporaGoldenRender
+    PRIVATE
+        juce::juce_audio_utils
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
 # Processor-wrapper validation without constructing the GUI. Product builds do not
 # define SPORA_HEADLESS_PROCESSOR_TEST and retain their normal editor path.
 juce_add_console_app(SporaProcessorTest PRODUCT_NAME "SporaProcessorTest")
