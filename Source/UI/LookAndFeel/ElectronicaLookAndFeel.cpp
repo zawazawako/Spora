@@ -183,7 +183,7 @@ void ElectronicaLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleBu
     const auto& c = palette();
     const auto enabled = button.isEnabled();
     const auto on = button.getToggleState();
-    const auto fontHeight = juce::jmin (14.0f, static_cast<float> (button.getHeight()) * 0.72f);
+    const auto fontHeight = toggleFontHeight (button.getHeight());
     const auto tickWidth = toggleTickWidth (fontHeight);
 
     const juce::Rectangle<float> tick { 1.0f,

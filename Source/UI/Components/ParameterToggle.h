@@ -19,10 +19,11 @@ public:
         attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (state, parameterId, *this);
     }
 
-    // Width at which the text ends exactly at the right edge.
+    // Width at which the text ends exactly at the right edge. The text and tick
+    // sizes come from the same LookAndFeel functions the drawing uses.
     int intrinsicWidth (int height) const
     {
-        const auto fontHeight = juce::jmin (14.0f, static_cast<float> (height) * 0.72f);
+        const auto fontHeight = ElectronicaLookAndFeel::toggleFontHeight (height);
         const auto tick = ElectronicaLookAndFeel::toggleTickWidth (fontHeight);
         const auto font = juce::Font { juce::FontOptions { fontHeight } };
         return juce::roundToInt (tick) + ElectronicaLookAndFeel::toggleTextGap

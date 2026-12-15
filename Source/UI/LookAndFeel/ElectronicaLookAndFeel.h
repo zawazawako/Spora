@@ -14,8 +14,13 @@ class ElectronicaLookAndFeel final : public juce::LookAndFeel_V4
 public:
     ElectronicaLookAndFeel();
 
-    // Tick box geometry, shared with ParameterToggle so a toggle can be sized
-    // to end exactly at the last glyph of its text.
+    // Toggle text height and tick box geometry, shared with ParameterToggle so a
+    // toggle can be sized to end exactly at the last glyph of its text.
+    static float toggleFontHeight (int buttonHeight) noexcept
+    {
+        return juce::jmin (14.0f, static_cast<float> (buttonHeight) * 0.72f);
+    }
+
     static float toggleTickWidth (float fontHeight) noexcept { return fontHeight * 1.05f; }
     static constexpr int toggleTextGap = 9;
 
