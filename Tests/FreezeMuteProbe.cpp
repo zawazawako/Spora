@@ -18,6 +18,14 @@
 //
 // A control run with Freeze never switched on is made for every case, so sound
 // that would be there without Freeze can be told apart from Freeze sound.
+//
+// Two more sequences follow the main table:
+//   live-tail     play right up to the mute, no Freeze. Shows how much of the
+//                 pre-mute live sound (grains in flight, Haze / Feed tails, new
+//                 grains reading the pre-mute ring) comes back after the unmute.
+//   freeze-kept   play right up to the mute with Freeze 1 ON, and leave it ON.
+//                 The Freeze sound should carry on after the unmute; this is the
+//                 behaviour a fix must keep.
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -86,11 +94,19 @@ void setPlain (SporaEngine& e, int index, float plain)
     e.setParameter (index, norm);
 }
 
-// Plucked notes until playEnd, then nothing. Same signal on both channels.
-float playedInput (juce::int64 n)
+// What is played and when Freeze 1 is switched, for one run.
+struct Sequence
+{
+    double playUntil = playEnd;
+    bool freezeOn = false;
+    bool freezeOff = false;
+};
+
+// Plucked notes until playUntil, then nothing. Same signal on both channels.
+float playedInput (juce::int64 n, double playUntil)
 {
     const double t = (double) n / probeSampleRate;
-    if (t >= playEnd)
+    if (t >= playUntil)
         return 0.0f;
 
     static constexpr double noteHz[] = { 220.0, 277.18, 329.63, 440.0 };
@@ -123,6 +139,7 @@ struct RunResult
     std::vector<float> afterL, afterR;             // unmute .. +listenAfterUnmute
     int activeGrainsAtUnmute = 0;
     juce::int64 slotGrainsAfterUnmute = 0;
+    juce::int64 grainsFirstSecondAfterUnmute = 0;   // every source
     bool finite = true;
 };
 
@@ -149,7 +166,7 @@ double peakDb (const std::vector<float>& l, const std::vector<float>& r, double 
     return peak > 1.0e-10f ? 20.0 * std::log10 ((double) peak) : -200.0;
 }
 
-RunResult runScenario (Host host, Floor floor, const ParamSet& params, bool freeze, double muteSeconds)
+RunResult runScenario (Host host, Floor floor, const ParamSet& params, const Sequence& seq, double muteSeconds)
 {
     auto engine = std::make_unique<SporaEngine>();
     auto& e = *engine;
@@ -173,14 +190,17 @@ RunResult runScenario (Host host, Floor floor, const ParamSet& params, bool free
     juce::AudioBuffer<float> buffer (2, blockSize);
     juce::MidiBuffer midi;
     bool unmuted = false;
+    bool firstSecondCounted = false;
     juce::int64 slotGrainsAtUnmute = 0;
+    juce::int64 grainsAtUnmute = 0;
+    const juce::int64 oneSecondAfterUnmute = unmuteStart + toSamples (1.0);
 
     for (juce::int64 pos = 0; pos < total; pos += blockSize)
     {
         // Parameter changes land on block boundaries, as host automation does.
-        if (freeze && pos <= onAt && onAt < pos + blockSize)
+        if (seq.freezeOn && pos <= onAt && onAt < pos + blockSize)
             setPlain (e, spora::pFreeze1, 1.0f);
-        if (freeze && pos <= offAt && offAt < pos + blockSize)
+        if (seq.freezeOff && pos <= offAt && offAt < pos + blockSize)
             setPlain (e, spora::pFreeze1, 0.0f);
 
         const bool muted = pos >= muteStart && pos < unmuteStart;
@@ -195,6 +215,12 @@ RunResult runScenario (Host host, Floor floor, const ParamSet& params, bool free
                 e.prepare (probeSampleRate, blockSize);
             r.activeGrainsAtUnmute = e.getActiveGrainCount();
             slotGrainsAtUnmute = e.getGrainsFromSlots();
+            grainsAtUnmute = e.getTotalGrainsSpawned();
+        }
+        if (! firstSecondCounted && pos >= oneSecondAfterUnmute)
+        {
+            firstSecondCounted = true;
+            r.grainsFirstSecondAfterUnmute = e.getTotalGrainsSpawned() - grainsAtUnmute;
         }
 
         const bool processes = ! muted || host == Host::run;
@@ -204,7 +230,7 @@ RunResult runScenario (Host host, Floor floor, const ParamSet& params, bool free
         for (int i = 0; i < blockSize; ++i)
         {
             const juce::int64 n = pos + i;
-            float x = playedInput (n);
+            float x = playedInput (n, seq.playUntil);
             if (floor == Floor::noise)
                 x += noise.next();
             buffer.setSample (0, i, x);
@@ -302,8 +328,8 @@ int main (int argc, char** argv)
             {
                 for (auto muteSeconds : muteLengths)
                 {
-                    const auto withFreeze = runScenario (host, floor, params, true, muteSeconds);
-                    const auto control = runScenario (host, floor, params, false, muteSeconds);
+                    const auto withFreeze = runScenario (host, floor, params, { playEnd, true, true }, muteSeconds);
+                    const auto control = runScenario (host, floor, params, { playEnd, false, false }, muteSeconds);
                     if (! withFreeze.finite || ! control.finite)
                         ++nonFinite;
 
@@ -330,6 +356,66 @@ int main (int argc, char** argv)
                             + "_mute" + juce::String ((int) muteSeconds) + "s";
                         writeWav (wavDir, base + "_freeze", withFreeze);
                         writeWav (wavDir, base + "_control", control);
+                    }
+                }
+            }
+        }
+    }
+
+    // Played right up to the mute. 'live-tail' has no Freeze; 'freeze-kept' turns
+    // Freeze 1 ON at 2 s and never turns it off, and its 'ctl' columns are the
+    // matching live-tail run.
+    std::printf ("\nPlayed right up to the mute at %.1f s; silent input after it. "
+                 "'gr@un' = grains sounding at the unmute, 'new1s' = grains started in "
+                 "the first second after it.\n\n", muteAt);
+    std::printf ("%-12s %-6s %-8s %-13s %5s | %7s | %7s %7s %7s %7s | %6s %6s | %7s %7s\n",
+                 "sequence", "host", "floor", "params", "mute",
+                 "pre", "0-50", "50-250", "250-1k", "1k-3k",
+                 "gr@un", "new1s", "ctl0-1k", "ctl1-3k");
+
+    const Host tailHosts[] = { Host::stop, Host::run };
+    for (const auto& params : paramSets)
+    {
+        for (auto floor : floors)
+        {
+            for (auto host : tailHosts)
+            {
+                for (auto muteSeconds : muteLengths)
+                {
+                    const auto tail = runScenario (host, floor, params, { muteAt, false, false }, muteSeconds);
+                    const auto kept = runScenario (host, floor, params, { muteAt, true, false }, muteSeconds);
+                    if (! tail.finite || ! kept.finite)
+                        ++nonFinite;
+
+                    const auto printRow = [&] (const char* name, const RunResult& a, const RunResult* ctl)
+                    {
+                        std::printf ("%-12s %-6s %-8s %-13s %4.0fs | %7.1f | %7.1f %7.1f %7.1f %7.1f | %6d %6lld | ",
+                                     name, hostName (host),
+                                     floor == Floor::silence ? "silence" : "noise",
+                                     params.name, muteSeconds,
+                                     rmsDb (a.beforeMuteL, a.beforeMuteR, muteAt - 0.5, muteAt),
+                                     rmsDb (a.afterL, a.afterR, 0.0, 0.05),
+                                     rmsDb (a.afterL, a.afterR, 0.05, 0.25),
+                                     rmsDb (a.afterL, a.afterR, 0.25, 1.0),
+                                     rmsDb (a.afterL, a.afterR, 1.0, 3.0),
+                                     a.activeGrainsAtUnmute,
+                                     (long long) a.grainsFirstSecondAfterUnmute);
+                        if (ctl != nullptr)
+                            std::printf ("%7.1f %7.1f\n",
+                                         rmsDb (ctl->afterL, ctl->afterR, 0.0, 1.0),
+                                         rmsDb (ctl->afterL, ctl->afterR, 1.0, 3.0));
+                        else
+                            std::printf ("%7s %7s\n", "-", "-");
+                    };
+                    printRow ("live-tail", tail, nullptr);
+                    printRow ("freeze-kept", kept, &tail);
+
+                    if (wavDir != juce::File() && &params == &paramSets[0] && floor == Floor::silence)
+                    {
+                        const juce::String base = juce::String (hostName (host))
+                            + "_mute" + juce::String ((int) muteSeconds) + "s";
+                        writeWav (wavDir, "livetail_" + base, tail);
+                        writeWav (wavDir, "freezekept_" + base, kept);
                     }
                 }
             }
