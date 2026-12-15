@@ -132,7 +132,7 @@ void LevelMeter::paint (juce::Graphics& g)
         g.fillRect (slot);
     }
 
-    g.setColour (clipped ? c.danger : c.textSecondary);
+    g.setColour (paintedClip ? c.danger : c.textSecondary);
     g.setFont (type::meterUnit());
     g.drawFittedText (paintedReadout.isEmpty() ? formatPeak (peak) : paintedReadout,
                       valueArea, juce::Justification::centred, 1);
