@@ -24,6 +24,14 @@ namespace
     }
 }
 
+void resetToDefaultOnDoubleClick (juce::Slider& slider,
+                                  juce::AudioProcessorValueTreeState& state,
+                                  const juce::String& parameterId)
+{
+    if (auto* parameter = state.getParameter (parameterId))
+        slider.setDoubleClickReturnValue (true, parameter->convertFrom0to1 (parameter->getDefaultValue()));
+}
+
 ParameterValueLabel::ParameterValueLabel()
 {
     const auto& c = palette();

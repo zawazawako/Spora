@@ -23,9 +23,7 @@ ParameterSlider::ParameterSlider (juce::AudioProcessorValueTreeState& state,
     addAndMakeVisible (value);
 
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, parameterId, bar);
-
-    if (auto* parameter = state.getParameter (parameterId))
-        bar.setDoubleClickReturnValue (true, parameter->convertFrom0to1 (parameter->getDefaultValue()));
+    resetToDefaultOnDoubleClick (bar, state, parameterId);
 }
 
 void ParameterSlider::setCaptionWidth (int width)

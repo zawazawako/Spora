@@ -37,9 +37,7 @@ ParameterKnob::ParameterKnob (juce::AudioProcessorValueTreeState& state,
     addAndMakeVisible (value);
 
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, parameterId, dial);
-
-    if (auto* parameter = state.getParameter (parameterId))
-        dial.setDoubleClickReturnValue (true, parameter->convertFrom0to1 (parameter->getDefaultValue()));
+    resetToDefaultOnDoubleClick (dial, state, parameterId);
 }
 
 void ParameterKnob::setKnobInset (int inset)

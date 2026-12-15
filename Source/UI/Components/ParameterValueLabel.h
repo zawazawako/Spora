@@ -15,6 +15,12 @@ enum class ValueFormat
     integer
 };
 
+// Makes a double-click on the slider return it to the parameter's default value.
+// Used by the parameter-bound ParameterKnob and ParameterSlider.
+void resetToDefaultOnDoubleClick (juce::Slider& slider,
+                                  juce::AudioProcessorValueTreeState& state,
+                                  const juce::String& parameterId);
+
 // Editable readout for one APVTS parameter. Owns the formatting, the parsing
 // and the gesture, so a product editor never repeats that logic per control.
 // Refreshed from the editor timer; skips itself while the user is typing.
