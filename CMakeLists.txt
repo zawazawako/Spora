@@ -7,6 +7,9 @@ project(Spora VERSION 0.1.0)
 # target (JUCE included) is created. Same approach as Stolon 0.6.12.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+# 日本語コメントのため、MSVC でソースを UTF-8 として読む
+add_compile_options($<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
+
 add_subdirectory(../JUCE JUCE)
 
 juce_add_console_app(SporaMidiMappingTest PRODUCT_NAME "SporaMidiMappingTest")
