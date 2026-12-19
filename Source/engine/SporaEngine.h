@@ -66,6 +66,7 @@ public:
     void process (juce::AudioBuffer<float>& io, const juce::MidiBuffer& midi);
     void reset();
     void panic();
+    void recoverAfterPause() noexcept;
 
     // normalized: 0..1 across the descriptor range. Smoothing happens inside.
     void setParameter (int index, float normalized);

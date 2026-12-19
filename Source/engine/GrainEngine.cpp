@@ -34,6 +34,24 @@ void GrainEngine::killSource (const RingBuffer* source) noexcept
     }
 }
 
+void GrainEngine::killSlot (int slot) noexcept
+{
+    for (auto& g : pool)
+    {
+        if (g.active && g.sourceSlot == slot)
+            deactivate (g);
+    }
+}
+
+void GrainEngine::retargetSlot (int slot, const RingBuffer* from, const RingBuffer* to) noexcept
+{
+    for (auto& g : pool)
+    {
+        if (g.active && g.sourceSlot == slot && g.source == from)
+            g.source = to;
+    }
+}
+
 bool GrainEngine::spawn (const Grain& g) noexcept
 {
     for (auto& slot : pool)

@@ -45,6 +45,10 @@ public:
     // Stops full-buffer grains from `source`; region-scoped provisional Freeze
     // grains sharing the live RingBuffer are deliberately preserved.
     void killSource (const RingBuffer* source) noexcept;
+    // 指定したスロットのグレインを、維持用も含めてすべて止める
+    void killSlot (int slot) noexcept;
+    // 指定したスロットのグレインのうち、from を読んでいるものの読み先を to に替える
+    void retargetSlot (int slot, const RingBuffer* from, const RingBuffer* to) noexcept;
 
     // returns false when the pool is exhausted (PLAN §3.3: reject, not an error)
     bool spawn (const Grain& g) noexcept;

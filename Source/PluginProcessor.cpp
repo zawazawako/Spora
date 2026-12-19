@@ -214,9 +214,7 @@ void SporaAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     for (int i = 0; i < count; ++i)
         engine.setParameter (i, spora::normalizeForEngine (descs[i], paramValues[(size_t) i]->load (std::memory_order_relaxed)));
 
-    // 不具合修正:freeze on -> トラックミュート -> freeze off -> ミュート解除で
-    // 意図しない音が鳴る問題
-    // ホストからの呼び出しが止まったかどうかをOSのカウンタと照らして判定
+    // ホストの呼び出しが止まっていたかを判定する
     if (numSamples > 0)
     {
         const auto now = juce::Time::getMillisecondCounterHiRes();
@@ -232,9 +230,10 @@ void SporaAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
         lastProcessMs = now;
 
+        // 止まっていたら、その間に残っていた音をエンジンに消させる
         if (paused)
         {
-            // engine.notifyResumedAfterPause();
+            engine.recoverAfterPause();
         }
     }
 

@@ -214,6 +214,22 @@ public:
     int playbackOffsetSamples (int slotIdx) const noexcept { return slots[(size_t) slotIdx].playbackOffset; }
     int loopLengthSamplesTotal() const noexcept             { return loopLengthSamples; }
 
+    bool wasOn (int slotIdx) const noexcept { return slots[static_cast<size_t> (slotIdx)].lastOn; }
+    void stopNow (int slotIdx) noexcept
+    {
+        auto& slot = slots[static_cast<size_t> (slotIdx)];
+        slot.state = State::inactive;
+        slot.copyCursor = 0;
+        slot.fadeElapsed = 0;
+        slot.lastOn = false;
+    }
+
+    void finishCopyNow (int slotIdx, const RingBuffer& liveRing) noexcept
+    {
+        while (isCopying (slotIdx))
+            tickCopy (slotIdx, liveRing);
+    }
+
     // Panic (PLAN §3.8 amendment): all slots go inactive immediately (they stop being
     // offered as grain sources right away, and any in-progress copy or fade-out is
     // abandoned), but `lastOn` is deliberately left untouched. If it were cleared

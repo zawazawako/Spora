@@ -355,6 +355,48 @@ bool SporaEngine::isFreezeOn (int slot) const noexcept
     return plainValue[static_cast<size_t> (pFreeze1 + slot)] != 0.0f;
 }
 
+// ホストの呼び出しが止まった後に、鳴らすべきでない音を消す
+// process()と同じスレッドで、process()の直前に呼ぶ
+void SporaEngine::recoverAfterPause() noexcept
+{
+    if (! prepared)
+        return;
+
+    // Freeze: 止まる前からONであり続けているスロットだけ残す
+    for (int slot = 0; slot < FreezeSlots::numSlots; ++slot)
+    {
+        const bool onNow = isFreezeOn (slot);
+        if (freezeSlots.wasOn (slot) && onNow)
+        {
+            // コピーの途中なら写しきって、リングを読んでいたグレインをスロットへ移す
+            if (freezeSlots.isCopying (slot))
+            {
+                freezeSlots.finishCopyNow (slot, ring);
+                grains.retargetSlot (slot, &ring, &freezeSlots.buffer (slot));
+            }
+        }
+        else
+        {
+            freezeSlots.stopNow (slot);
+            grains.killSlot (slot);
+            freezeMaintenanceCountdown[static_cast<size_t> (slot)] = -1;
+        }
+    }
+
+    // ホスト停止前の入力を読むグレインを止めてからリングを消す
+    grains.killSource (&ring);
+    ring.clear();
+
+    // Haze、Age、Feed に保持されている音を消す
+    diffuser.reset();
+    ageChain.reset();
+    feedPath.reset();
+    feedReturn = 0.0f;
+    dcPrevIn = dcPrevOut = 0.0f;
+
+    resetHoldState();
+}
+
 void SporaEngine::setParameter (int index, float normalized)
 {
     if (index < 0 || index >= numParams)
