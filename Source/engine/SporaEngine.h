@@ -116,6 +116,8 @@ private:
     // setHostTempo().
     void updateSyncPeriod() noexcept;
 
+    void resetHoldState() noexcept;
+
     double sr = 48000.0;
     int    maxBlock = 0;
     bool   prepared = false;

@@ -262,11 +262,7 @@ void SporaEngine::prepare (double sampleRate, int maxBlockSize)
     // within a couple of seconds of exposure. Closing mid-performance is prevented
     // by the peak-relative upper bound on closeThr, not by making this slow.
     floorSlowCoeff = (float) (1.0 - std::exp (-1.0 / (2.0 * sr)));
-    capturePeak = 0.0f;
-    captureFloor = 0.0f;
 
-    captureState = CaptureState::active;
-    captureEnv = 0.0f;
     // Public Decay is an effect amount: 0 is exact bypass, 1 is the shortest
     // lifetime. The historical DSP curve is retained by mapping through retention.
     const float decayAmount = plainValue[pDecay];
@@ -278,16 +274,10 @@ void SporaEngine::prepare (double sampleRate, int maxBlockSize)
         ? 1.0f
         : std::exp (-6.907755f / (decayToMinus60Sec * (float) sr));
     lastDecayForTau = decayAmount;
+
     freezeMaintenanceCountdown.fill (-1);
     freezeMaintenanceLengthSamples = juce::jmax (16, (int) (0.250 * sr));
-    closeStreak = 0;
-    lastLoudIdx = ring.writeIndex();
-    holdElapsed = 0;
-    holdGain = 1.0f;
-
-    // Revival gate (PLAN §3.12 amendment, direction 0712_1 §3): start "stale" so a
-    // fresh prepare() with no material played yet cannot be held.
-    lastLoudAge = (juce::int64) (10.0 * sr);
+    resetHoldState();
     lastLoudAgeGateSamples = (juce::int64) (4.0 * sr);
 
     updateSyncPeriod();   // establish initial Sync/Free period state (direction 0710_3 §2)
@@ -329,24 +319,29 @@ void SporaEngine::reset()
     watchdogGainMin = 1.0f;
     watchdogRmsSq = 0.0f;
 
-    // Release: back to Active with a clean envelope/hold state (PLAN §3.12, direction
-    // 0711_1 §4: a reset invalidates any held material, so there is no reason to keep
-    // the hold).
+    resetHoldState();
+    freezeMaintenanceCountdown.fill (-1);
+
+    panicFadeRemaining = 0;
+    clearStage = ClearStage::done;
+    clearRemaining = 0;
+    clearCursor = 0;
+}
+
+// 入力が止まったとき、直前の音を保持する機能の状態を全て初期状態に戻す。
+// prepare、reset、Panic から呼ぶ。Freeze の状態には触らない
+void SporaEngine::resetHoldState() noexcept
+{
     captureState = CaptureState::active;
     captureEnv = 0.0f;
-    freezeMaintenanceCountdown.fill (-1);
     capturePeak = 0.0f;
     captureFloor = 0.0f;
     closeStreak = 0;
     lastLoudIdx = ring.writeIndex();
     holdElapsed = 0;
     holdGain = 1.0f;
-    lastLoudAge = (juce::int64) (10.0 * sr);   // PLAN §3.12 amendment, direction 0712_1 §3
-
-    panicFadeRemaining = 0;
-    clearStage = ClearStage::done;
-    clearRemaining = 0;
-    clearCursor = 0;
+    // 弾く前に保持が始まらないよう、最後に弾いてから 10 秒たったことにする
+    lastLoudAge = static_cast<juce::int64> (10.0 * sr);
 }
 
 void SporaEngine::panic()
@@ -824,19 +819,8 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
         feedReturn = 0.0f;
         dcPrevIn = dcPrevOut = 0.0f;
 
-        // Release: back to Active with a clean envelope/hold state (PLAN §3.12,
-        // direction 0711_1 §4). Panic is about to clear the material anyway, so there
-        // is no held content worth preserving.
-        captureState = CaptureState::active;
-        captureEnv = 0.0f;
-        capturePeak = 0.0f;
-        captureFloor = 0.0f;
-        closeStreak = 0;
-        lastLoudIdx = ring.writeIndex();
-        holdElapsed = 0;
-        holdGain = 1.0f;
+        resetHoldState();
         freezeMaintenanceCountdown.fill (-1);
-        lastLoudAge = (juce::int64) (10.0 * sr);   // PLAN §3.12 amendment, direction 0712_1 §3
     }
 
     // split clear: at most 16384 samples (64 KB) per block, shared across ring ->
