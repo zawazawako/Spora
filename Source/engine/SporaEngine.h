@@ -117,6 +117,7 @@ private:
     void updateSyncPeriod() noexcept;
 
     void resetHoldState() noexcept;
+    bool isFreezeOn (int slot) const noexcept;
 
     double sr = 48000.0;
     int    maxBlock = 0;

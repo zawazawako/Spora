@@ -349,6 +349,12 @@ void SporaEngine::panic()
     panicPending.store (true, std::memory_order_release);
 }
 
+// Freeze の ON/OFF 判定
+bool SporaEngine::isFreezeOn (int slot) const noexcept
+{
+    return plainValue[static_cast<size_t> (pFreeze1 + slot)] != 0.0f;
+}
+
 void SporaEngine::setParameter (int index, float normalized)
 {
     if (index < 0 || index >= numParams)
@@ -866,7 +872,7 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
     for (int i = 0; i < FreezeSlots::numSlots; ++i)
     {
         const bool justTurnedOn = freezeSlots.setSlotOn (
-            i, plainValue[pFreeze1 + i] >= 0.5f, ring);
+            i, isFreezeOn (i), ring);
         freezeSlots.tickCopy (i, ring);
         freezeSlots.tickFade (i, numSamples);   // fade-out timer (PLAN §3.7, direction 0712_1 §2)
 
@@ -875,7 +881,7 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
         // continue creating maintenance grains.
         if (justTurnedOn)
             freezeMaintenanceCountdown[(size_t) i] = 0;
-        else if (plainValue[pFreeze1 + i] < 0.5f)
+        else if (! isFreezeOn (i))
             freezeMaintenanceCountdown[(size_t) i] = -1;
     }
 
@@ -1071,7 +1077,7 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
             for (int slot = 0; slot < FreezeSlots::numSlots; ++slot)
             {
                 auto& countdown = freezeMaintenanceCountdown[(size_t) slot];
-                if (plainValue[pFreeze1 + slot] >= 0.5f
+                if (isFreezeOn (slot)
                     && freezeSlots.isSelectable (slot)
                     && ! freezeSlots.isFading (slot))
                 {
