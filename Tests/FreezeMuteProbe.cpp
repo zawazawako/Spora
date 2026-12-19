@@ -1,34 +1,31 @@
-// SporaFreezeMuteProbe - offline probe for "Freeze sound returns when a muted track
-// is unmuted". Drives SporaEngine directly through the sequence
-//   play -> Freeze 1 ON -> input stops -> mute -> Freeze 1 OFF -> unmute
-// under several host behaviours during the mute, and reports what is heard after
-// the unmute. It changes nothing in the plugin; it only observes.
+// SporaFreezeMuteProbe - ホストの呼び出しが止まったあとに何が鳴るかを、エンジンを直接
+// 動かして測る道具。プラグインの中身は何も変えず、観測だけをする。
 //
-//   SporaFreezeMuteProbe [--wav <dir>]
+//   SporaFreezeMuteProbe [--wav <dir>] [--no-recover]
 //
-// Host behaviours during the mute:
-//   stop          the host stops calling process(). JUCE's VST3 wrapper then calls
-//                 AudioProcessor::reset(), which Spora does not override, so the
-//                 engine is left untouched.
-//   stop+prepare  as stop, and the host re-activates the plugin on unmute, so
-//                 prepareToPlay() (SporaEngine::prepare) runs again.
-//   stop+reset    reference only: as stop, but SporaEngine::reset() is called at the
-//                 start of the mute. The plugin does not do this today.
-//   run           the host keeps calling process() and discards the output.
+// 基本の流れは「演奏 -> Freeze 1 ON -> 入力が止まる -> ホストが止まる -> Freeze 1 OFF
+// -> 再開」。止まっている間のホストのふるまいを、次の型ごとに試す。
+//   stop          何の合図もなく process() を呼ばなくなる(Waveform のミュートとバイパス)
+//   stop+signal   止まるときに reset() の合図がある(Live のデバイスのバイパス)
+//   stop+prepare  再開のときに prepareToPlay() をやり直す
+//   stop+reset    参考: 止まるときにエンジンの reset() を呼んだ場合。プラグインはこうしない
+//   run           止めずに process() を呼び続け、出力を捨てる(Live のミュート)
 //
-// A control run with Freeze never switched on is made for every case, so sound
-// that would be there without Freeze can be told apart from Freeze sound.
+// stop と stop+signal では、プロセッサと同じ判定で、再開時に recoverAfterPause() を呼ぶ。
+// 合図があるか、0.5 秒より長く止まっていたら呼ぶ。--no-recover を付けると呼ばない
+// (後始末を入れる前の結果と比べるため)。
 //
-// Two more sequences follow the main table:
-//   live-tail     play right up to the mute, no Freeze. Shows how much of the
-//                 pre-mute live sound (grains in flight, Haze / Feed tails, new
-//                 grains reading the pre-mute ring) comes back after the unmute.
-//   freeze-kept   play right up to the mute with Freeze 1 ON, and leave it ON.
-//                 The Freeze sound should carry on after the unmute; this is the
-//                 behaviour a fix must keep.
+// Freeze を一度も ON にしない対照の実行を各行に付け、Freeze がなくても鳴る音と区別する。
+//
+// 表のあとに、次の確かめを行う。
+//   live-tail     止まる直前まで演奏する。Freeze なし。止まる前のライブの音が戻るか
+//   freeze-kept   止まる直前まで演奏し、Freeze 1 は ON のまま。Freeze は鳴り続けるべき
+//   後始末の確かめ  止まっている間に ON、短い停止、コピー中の停止、止まっている間の Panic
+//   後始末の重さ  recoverAfterPause() 1 回にかかる時間
 
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <juce_audio_formats/juce_audio_formats.h>
+#include <algorithm>
 #include <cstdio>
 #include <cmath>
 #include <memory>
@@ -51,7 +48,10 @@ constexpr double muteAt = 5.0;
 constexpr double freezeOffAt = 5.5;
 constexpr double listenAfterUnmute = 4.0;
 
-enum class Host { stop, stopPrepare, stopReset, run };
+// プロセッサ(PluginProcessor の pauseThresholdMs)と同じ値
+constexpr double pauseThresholdSeconds = 0.5;
+
+enum class Host { stop, stopSignal, stopPrepare, stopReset, run };
 enum class Floor { silence, noise };
 
 struct ParamSet
@@ -73,6 +73,7 @@ const char* hostName (Host h)
     switch (h)
     {
         case Host::stop:        return "stop";
+        case Host::stopSignal:  return "stop+signal";
         case Host::stopPrepare: return "stop+prepare";
         case Host::stopReset:   return "stop+reset(ref)";
         case Host::run:         return "run";
@@ -94,13 +95,26 @@ void setPlain (SporaEngine& e, int index, float plain)
     e.setParameter (index, norm);
 }
 
-// What is played and when Freeze 1 is switched, for one run.
-struct Sequence
+// 1 回の実行で、いつ何が起きるか(秒)。負の値は「起きない」
+struct Timeline
 {
     double playUntil = playEnd;
-    bool freezeOn = false;
-    bool freezeOff = false;
+    double freezeOn = -1.0;     // Freeze 1 を ON にする時刻
+    double freezeOff = -1.0;    // Freeze 1 を OFF にする時刻
+    double pauseStart = muteAt;
+    double pauseEnd = muteAt;
+    double panic = -1.0;        // Panic を押す時刻
 };
+
+// 基本の流れ: 3 s まで演奏、2 s で ON、5 s で停止、5.5 s で OFF、停止は 5.5 s + muteSeconds まで
+Timeline mainTimeline (bool withFreeze, double muteSeconds)
+{
+    Timeline t;
+    t.freezeOn = withFreeze ? freezeOnAt : -1.0;
+    t.freezeOff = withFreeze ? freezeOffAt : -1.0;
+    t.pauseEnd = freezeOffAt + muteSeconds;
+    return t;
+}
 
 // Plucked notes until playUntil, then nothing. Same signal on both channels.
 float playedInput (juce::int64 n, double playUntil)
@@ -135,11 +149,12 @@ struct FloorNoise
 
 struct RunResult
 {
-    std::vector<float> beforeMuteL, beforeMuteR;   // 0 .. muteAt
-    std::vector<float> afterL, afterR;             // unmute .. +listenAfterUnmute
+    std::vector<float> beforeMuteL, beforeMuteR;   // 0 .. pauseStart
+    std::vector<float> afterL, afterR;             // pauseEnd .. +listenAfterUnmute
     int activeGrainsAtUnmute = 0;
     juce::int64 slotGrainsAfterUnmute = 0;
     juce::int64 grainsFirstSecondAfterUnmute = 0;   // every source
+    bool recovered = false;                         // 再開時に recoverAfterPause() を呼んだか
     bool finite = true;
 };
 
@@ -166,7 +181,7 @@ double peakDb (const std::vector<float>& l, const std::vector<float>& r, double 
     return peak > 1.0e-10f ? 20.0 * std::log10 ((double) peak) : -200.0;
 }
 
-RunResult runScenario (Host host, Floor floor, const ParamSet& params, const Sequence& seq, double muteSeconds)
+RunResult runScenario (Host host, Floor floor, const ParamSet& params, const Timeline& tl, bool allowRecover)
 {
     auto engine = std::make_unique<SporaEngine>();
     auto& e = *engine;
@@ -176,43 +191,57 @@ RunResult runScenario (Host host, Floor floor, const ParamSet& params, const Seq
     setPlain (e, spora::pHaze, params.haze);
     setPlain (e, spora::pAge, params.age);
 
-    const double unmuteAt = freezeOffAt + muteSeconds;
-    const double endAt = unmuteAt + listenAfterUnmute;
-    const auto toSamples = [] (double s) { return (juce::int64) std::llround (s * probeSampleRate); };
-    const juce::int64 muteStart = toSamples (muteAt);
-    const juce::int64 offAt = toSamples (freezeOffAt);
-    const juce::int64 onAt = toSamples (freezeOnAt);
-    const juce::int64 unmuteStart = toSamples (unmuteAt);
-    const juce::int64 total = toSamples (endAt);
+    const auto toSamples = [] (double s) { return s < 0.0 ? (juce::int64) -1 : (juce::int64) std::llround (s * probeSampleRate); };
+    const auto inBlock = [] (juce::int64 at, juce::int64 pos) { return at >= 0 && pos <= at && at < pos + blockSize; };
+    const juce::int64 pauseStart = toSamples (tl.pauseStart);
+    const juce::int64 pauseEnd = toSamples (tl.pauseEnd);
+    const juce::int64 onAt = toSamples (tl.freezeOn);
+    const juce::int64 offAt = toSamples (tl.freezeOff);
+    const juce::int64 panicAt = toSamples (tl.panic);
+    const juce::int64 total = toSamples (tl.pauseEnd + listenAfterUnmute);
 
     RunResult r;
     FloorNoise noise;
     juce::AudioBuffer<float> buffer (2, blockSize);
     juce::MidiBuffer midi;
-    bool unmuted = false;
+    bool resumed = false;
     bool firstSecondCounted = false;
     juce::int64 slotGrainsAtUnmute = 0;
     juce::int64 grainsAtUnmute = 0;
-    const juce::int64 oneSecondAfterUnmute = unmuteStart + toSamples (1.0);
+    const juce::int64 oneSecondAfterUnmute = pauseEnd + toSamples (1.0);
 
     for (juce::int64 pos = 0; pos < total; pos += blockSize)
     {
         // Parameter changes land on block boundaries, as host automation does.
-        if (seq.freezeOn && pos <= onAt && onAt < pos + blockSize)
+        if (inBlock (onAt, pos))
             setPlain (e, spora::pFreeze1, 1.0f);
-        if (seq.freezeOff && pos <= offAt && offAt < pos + blockSize)
+        if (inBlock (offAt, pos))
             setPlain (e, spora::pFreeze1, 0.0f);
+        // Panic は画面のボタンなので、ホストが止まっていても押せる
+        if (inBlock (panicAt, pos))
+            e.panic();
 
-        const bool muted = pos >= muteStart && pos < unmuteStart;
+        const bool paused = pos >= pauseStart && pos < pauseEnd;
 
-        if (host == Host::stopReset && pos <= muteStart && muteStart < pos + blockSize)
+        if (host == Host::stopReset && inBlock (pauseStart, pos))
             e.reset();
 
-        if (! unmuted && pos >= unmuteStart)
+        if (! resumed && pos >= pauseEnd)
         {
-            unmuted = true;
+            resumed = true;
             if (host == Host::stopPrepare)
                 e.prepare (probeSampleRate, blockSize);
+
+            // プロセッサと同じ判定: reset() の合図があるか、しきい値より長く止まっていたら後始末をする
+            const bool hostStopped = host == Host::stop || host == Host::stopSignal;
+            const bool detected = host == Host::stopSignal
+                                  || tl.pauseEnd - tl.pauseStart > pauseThresholdSeconds;
+            if (allowRecover && hostStopped && detected)
+            {
+                e.recoverAfterPause();
+                r.recovered = true;
+            }
+
             r.activeGrainsAtUnmute = e.getActiveGrainCount();
             slotGrainsAtUnmute = e.getGrainsFromSlots();
             grainsAtUnmute = e.getTotalGrainsSpawned();
@@ -223,14 +252,14 @@ RunResult runScenario (Host host, Floor floor, const ParamSet& params, const Seq
             r.grainsFirstSecondAfterUnmute = e.getTotalGrainsSpawned() - grainsAtUnmute;
         }
 
-        const bool processes = ! muted || host == Host::run;
+        const bool processes = ! paused || host == Host::run;
         if (! processes)
             continue;
 
         for (int i = 0; i < blockSize; ++i)
         {
             const juce::int64 n = pos + i;
-            float x = playedInput (n, seq.playUntil);
+            float x = playedInput (n, tl.playUntil);
             if (floor == Floor::noise)
                 x += noise.next();
             buffer.setSample (0, i, x);
@@ -245,12 +274,12 @@ RunResult runScenario (Host host, Floor floor, const ParamSet& params, const Seq
             const float rr = buffer.getSample (1, i);
             if (! std::isfinite (l) || ! std::isfinite (rr))
                 r.finite = false;
-            if (pos + i < muteStart)
+            if (pos + i < pauseStart)
             {
                 r.beforeMuteL.push_back (l);
                 r.beforeMuteR.push_back (rr);
             }
-            else if (pos + i >= unmuteStart)
+            else if (pos + i >= pauseEnd)
             {
                 r.afterL.push_back (l);
                 r.afterR.push_back (rr);
@@ -294,20 +323,68 @@ void writeWav (const juce::File& dir, const juce::String& name, const RunResult&
     if (writer != nullptr)
         writer->writeFromAudioSampleBuffer (audio, 0, n);
 }
+
+// recoverAfterPause() 1 回にかかる時間(マイクロ秒)。slotsCopying なら、Freeze 1〜3 を
+// ON にした直後(3 つともコピーの途中)で止まった、いちばん重い場合を測る
+std::vector<double> timeRecovery (double sampleRate, bool slotsCopying, int trials)
+{
+    std::vector<double> micros;
+    juce::AudioBuffer<float> buffer (2, blockSize);
+    juce::MidiBuffer midi;
+    for (int trial = 0; trial < trials; ++trial)
+    {
+        auto engine = std::make_unique<SporaEngine>();
+        auto& e = *engine;
+        e.prepare (sampleRate, blockSize);
+
+        const int warmBlocks = (int) (sampleRate / blockSize);   // 約 1 秒演奏してリングを埋める
+        juce::int64 n = 0;
+        for (int b = 0; b < warmBlocks; ++b)
+        {
+            for (int i = 0; i < blockSize; ++i, ++n)
+            {
+                const float x = playedInput (n, 1.0e9);
+                buffer.setSample (0, i, x);
+                buffer.setSample (1, i, x);
+            }
+            e.process (buffer, midi);
+        }
+
+        if (slotsCopying)
+        {
+            for (int slot = 0; slot < 3; ++slot)
+                setPlain (e, spora::pFreeze1 + slot, 1.0f);
+            e.process (buffer, midi);   // ON の境目と、最初の 8192 サンプル分のコピー
+        }
+
+        const auto t0 = juce::Time::getHighResolutionTicks();
+        e.recoverAfterPause();
+        const auto t1 = juce::Time::getHighResolutionTicks();
+        micros.push_back (1.0e6 * juce::Time::highResolutionTicksToSeconds (t1 - t0));
+    }
+    return micros;
+}
 } // namespace
 
 int main (int argc, char** argv)
 {
     juce::File wavDir;
-    for (int i = 1; i + 1 < argc; ++i)
-        if (juce::String (argv[i]) == "--wav")
-            wavDir = juce::File::getCurrentWorkingDirectory().getChildFile (argv[i + 1]);
+    bool recover = true;
+    for (int i = 1; i < argc; ++i)
+    {
+        const juce::String arg (argv[i]);
+        if (arg == "--wav" && i + 1 < argc)
+            wavDir = juce::File::getCurrentWorkingDirectory().getChildFile (argv[++i]);
+        else if (arg == "--no-recover")
+            recover = false;
+    }
     if (wavDir != juce::File())
         wavDir.createDirectory();
 
     std::printf ("SporaFreezeMuteProbe: play 0-%.1f s, Freeze 1 ON at %.1f s, mute at %.1f s, "
                  "Freeze 1 OFF at %.1f s, unmute after the mute length below.\n",
                  playEnd, freezeOnAt, muteAt, freezeOffAt);
+    std::printf ("Recovery on resume: %s\n", recover ? "on (as the plugin does)" : "off (--no-recover)");
     std::printf ("Levels are output dBFS RMS in windows after the unmute (ms). "
                  "'ctl' is the same run with Freeze never on.\n\n");
     std::printf ("%-16s %-8s %-13s %5s | %7s | %7s %7s %7s %7s | %7s | %6s %6s | %7s %7s\n",
@@ -328,8 +405,8 @@ int main (int argc, char** argv)
             {
                 for (auto muteSeconds : muteLengths)
                 {
-                    const auto withFreeze = runScenario (host, floor, params, { playEnd, true, true }, muteSeconds);
-                    const auto control = runScenario (host, floor, params, { playEnd, false, false }, muteSeconds);
+                    const auto withFreeze = runScenario (host, floor, params, mainTimeline (true, muteSeconds), recover);
+                    const auto control = runScenario (host, floor, params, mainTimeline (false, muteSeconds), recover);
                     if (! withFreeze.finite || ! control.finite)
                         ++nonFinite;
 
@@ -382,8 +459,12 @@ int main (int argc, char** argv)
             {
                 for (auto muteSeconds : muteLengths)
                 {
-                    const auto tail = runScenario (host, floor, params, { muteAt, false, false }, muteSeconds);
-                    const auto kept = runScenario (host, floor, params, { muteAt, true, false }, muteSeconds);
+                    Timeline tailTl = mainTimeline (false, muteSeconds);
+                    tailTl.playUntil = muteAt;
+                    Timeline keptTl = tailTl;
+                    keptTl.freezeOn = freezeOnAt;
+                    const auto tail = runScenario (host, floor, params, tailTl, recover);
+                    const auto kept = runScenario (host, floor, params, keptTl, recover);
                     if (! tail.finite || ! kept.finite)
                         ++nonFinite;
 
@@ -419,6 +500,103 @@ int main (int argc, char** argv)
                     }
                 }
             }
+        }
+    }
+
+    // 後始末の確かめ。各行は、同じ流れを後始末ありとなしで実行し、並べて出す。
+    // 停止は 5.0 s から。params は default。
+    struct Check
+    {
+        const char* name;
+        const char* expect;
+        Host host;
+        Timeline tl;
+    };
+
+    Timeline onInPause;      // 止まる直前まで演奏し、止まっている間に ON
+    onInPause.playUntil = muteAt;
+    onInPause.freezeOn = 5.5;
+    onInPause.pauseEnd = 7.5;
+
+    Timeline shortPause;     // 0.3 秒だけ止まり、その間に OFF
+    shortPause.freezeOn = freezeOnAt;
+    shortPause.freezeOff = 5.1;
+    shortPause.pauseEnd = 5.3;
+
+    Timeline copyPause;      // ON にしてすぐ(コピーの途中で)止まり、ON のまま再開
+    copyPause.playUntil = muteAt;
+    copyPause.freezeOn = 4.99;
+    copyPause.pauseEnd = 7.5;
+
+    Timeline keptLong;       // 比較用: ON から 3 秒たってから止まり、ON のまま再開
+    keptLong.playUntil = muteAt;
+    keptLong.freezeOn = freezeOnAt;
+    keptLong.pauseEnd = 7.5;
+
+    Timeline panicInPause;   // ON のまま止まり、止まっている間に Panic
+    panicInPause.playUntil = muteAt;
+    panicInPause.freezeOn = freezeOnAt;
+    panicInPause.pauseEnd = 7.5;
+    panicInPause.panic = 6.0;
+
+    const Check checks[] =
+    {
+        { "on-in-pause",    "silent",            Host::stop,       onInPause },
+        { "short-silent",   "fade (limit)",      Host::stop,       shortPause },
+        { "short-signal",   "silent",            Host::stopSignal, shortPause },
+        { "copy-pause",     "Freeze continues",  Host::stop,       copyPause },
+        { "kept-long",      "Freeze continues",  Host::stop,       keptLong },
+        { "panic-in-pause", "silent",            Host::stop,       panicInPause },
+    };
+
+    std::printf ("\nRecovery checks: pause from %.1f s, params default. 'rec' = recoverAfterPause() was called. "
+                 "'no-rec' columns are the same run without it.\n\n", muteAt);
+    std::printf ("%-15s %-12s %-8s %-17s %5s | %3s | %7s %7s %7s %7s | %7s | %7s %7s\n",
+                 "check", "host", "floor", "expect", "pause", "rec",
+                 "0-50", "50-250", "250-1k", "1k-3k", "pk0-1k", "no-rec", "nr1-3k");
+
+    for (const auto& c : checks)
+    {
+        for (auto floor : floors)
+        {
+            const auto a = runScenario (c.host, floor, paramSets[0], c.tl, recover);
+            const auto ref = runScenario (c.host, floor, paramSets[0], c.tl, false);
+            if (! a.finite || ! ref.finite)
+                ++nonFinite;
+
+            std::printf ("%-15s %-12s %-8s %-17s %4.1fs | %3s | %7.1f %7.1f %7.1f %7.1f | %7.1f | %7.1f %7.1f\n",
+                         c.name, hostName (c.host),
+                         floor == Floor::silence ? "silence" : "noise",
+                         c.expect, c.tl.pauseEnd - c.tl.pauseStart,
+                         a.recovered ? "yes" : "no",
+                         rmsDb (a.afterL, a.afterR, 0.0, 0.05),
+                         rmsDb (a.afterL, a.afterR, 0.05, 0.25),
+                         rmsDb (a.afterL, a.afterR, 0.25, 1.0),
+                         rmsDb (a.afterL, a.afterR, 1.0, 3.0),
+                         peakDb (a.afterL, a.afterR, 0.0, 1.0),
+                         rmsDb (ref.afterL, ref.afterR, 0.0, 1.0),
+                         rmsDb (ref.afterL, ref.afterR, 1.0, 3.0));
+
+            if (wavDir != juce::File() && floor == Floor::silence)
+            {
+                writeWav (wavDir, juce::String ("check_") + c.name, a);
+                writeWav (wavDir, juce::String ("check_") + c.name + "_norec", ref);
+            }
+        }
+    }
+
+    // 後始末の重さ。ブロックの長さ(128 サンプル)と比べる
+    std::printf ("\nRecovery cost (us), 25 trials each. Block = %d samples.\n\n", blockSize);
+    std::printf ("%-8s %-22s | %8s %8s | %8s\n", "rate", "case", "median", "max", "block");
+    for (double rate : { 48000.0, 96000.0, 192000.0 })
+    {
+        for (bool copying : { false, true })
+        {
+            auto us = timeRecovery (rate, copying, 25);
+            std::sort (us.begin(), us.end());
+            std::printf ("%-8.0f %-22s | %8.1f %8.1f | %8.1f\n",
+                         rate, copying ? "3 slots mid-copy" : "ring only",
+                         us[us.size() / 2], us.back(), 1.0e6 * blockSize / rate);
         }
     }
 
