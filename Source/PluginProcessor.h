@@ -25,6 +25,8 @@ public:
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
 
+    void reset() override;
+
     //==============================================================================
     juce::AudioProcessorEditor* createEditor() override;
    #if defined (SPORA_HEADLESS_PROCESSOR_TEST)
@@ -83,6 +85,10 @@ private:
     int autoInputIndex = 0;
     juce::int64 autoHoldRemaining = 0;
     juce::int64 autoHoldSamples = 0;
+
+    std::atomic<bool> hostResetSeen { false };
+    double lastProcessMs = 0.0;
+    static constexpr double pauseThresholdMs = 500.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SporaAudioProcessor)
 };

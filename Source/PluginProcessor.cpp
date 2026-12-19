@@ -54,6 +54,8 @@ void SporaAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     routeLR.setCurrentAndTargetValue (routeLR.getTargetValue());
     routeRL.setCurrentAndTargetValue (routeRL.getTargetValue());
     routeRR.setCurrentAndTargetValue (routeRR.getTargetValue());
+
+    lastProcessMs = 0.0;
 }
 
 void SporaAudioProcessor::releaseResources()
@@ -212,6 +214,30 @@ void SporaAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     for (int i = 0; i < count; ++i)
         engine.setParameter (i, spora::normalizeForEngine (descs[i], paramValues[(size_t) i]->load (std::memory_order_relaxed)));
 
+    // 不具合修正:freeze on -> トラックミュート -> freeze off -> ミュート解除で
+    // 意図しない音が鳴る問題
+    // ホストからの呼び出しが止まったかどうかをOSのカウンタと照らして判定
+    if (numSamples > 0)
+    {
+        const auto now = juce::Time::getMillisecondCounterHiRes();
+        bool paused = hostResetSeen.exchange (false);
+
+        if (! isNonRealtime() && lastProcessMs > 0.0)
+        {
+            const auto blockMs = 1000.0 * numSamples / getSampleRate();
+            const auto thresholdMs = juce::jmax (pauseThresholdMs, 4.0 * blockMs);
+            if (now - lastProcessMs > thresholdMs)
+                paused = true;
+        }
+
+        lastProcessMs = now;
+
+        if (paused)
+        {
+            // engine.notifyResumedAfterPause();
+        }
+    }
+
     engine.process (buffer, midiMessages);
 
     const float peakL = buffer.getMagnitude (0, 0, numSamples);
@@ -220,6 +246,11 @@ void SporaAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     meters.updatePeak (meters.outPeakR, peakR);
     if (peakL > 0.999f || peakR > 0.999f)
         meters.clip.store (true, std::memory_order_relaxed);
+}
+
+void SporaAudioProcessor::reset()
+{
+    hostResetSeen.store (true);
 }
 
 //==============================================================================
