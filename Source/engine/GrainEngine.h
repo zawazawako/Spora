@@ -80,6 +80,8 @@ private:
         return winTable[(size_t) i] + frac * (winTable[(size_t) (i + 1)] - winTable[(size_t) i]);
     }
 
+    void deactivate (Grain& g) noexcept;
+
     std::array<Grain, poolSize> pool;
     std::vector<float> winTable;   // windowSize + 1 guard point
     int numActive = 0;

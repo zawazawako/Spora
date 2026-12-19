@@ -25,16 +25,11 @@ void GrainEngine::killSource (const RingBuffer* source) noexcept
 {
     for (auto& g : pool)
     {
-        // A copying Freeze slot can provisionally read a one-second region from the
-        // live RingBuffer (direction 0730_2). Do not mistake those grains for true
-        // full-ring live grains when Release expires.
+        // コピー中の Freeze のグレインもリングを読むので、リング全体を読むものだけ止める
         if (g.active && g.source == source
             && g.sourceStart == 0 && g.sourceLength == source->length())
         {
-            if (g.maintenanceSlot >= 0 && g.maintenanceSlot < (int) maintenanceCounts.size())
-                --maintenanceCounts[(size_t) g.maintenanceSlot];
-            g.active = false;
-            --numActive;
+            deactivate (g);
         }
     }
 }
@@ -121,12 +116,18 @@ void GrainEngine::renderAdd (float wowOffsetSamples, const float* freezeLevelGai
 
         if (--g.remaining <= 0 || g.winPhase >= 1.0f)
         {
-            if (g.maintenanceSlot >= 0 && g.maintenanceSlot < (int) maintenanceCounts.size())
-                --maintenanceCounts[(size_t) g.maintenanceSlot];
-            g.active = false;
-            --numActive;
+            deactivate (g);
         }
     }
+}
+
+// グレインを一つ止める
+void GrainEngine::deactivate (Grain& g) noexcept
+{
+    if (g.maintenanceSlot >= 0 && g.maintenanceSlot < static_cast<int> (maintenanceCounts.size()))
+        --maintenanceCounts[static_cast<size_t> (g.maintenanceSlot)];
+    g.active = false;
+    --numActive;
 }
 
 } // namespace spora
