@@ -1,5 +1,26 @@
 # Spora TESTLOG
 
+## Unreleased (after 0.1.0) Japanese comments for the engine, wrapper, standalone and editor: output unchanged
+
+Date: 2026-12-21
+
+No change in behaviour. Branch `refactor/comments`, cut from `main` after the
+code tidy. The comments of `FreezeSlots`, `SporaEngine`, `PluginProcessor`,
+the standalone files, `PluginEditor` and `Source/UI/Spora/` were rewritten in
+Japanese and shortened, with function descriptions above the definitions in the
+`.cpp` files and section headings in `SporaEngine::process()` and
+`fireGrains()`. Two statements that no longer matched the code were corrected
+(how a copying Freeze slot is read, and where AgeChain sits in the signal
+order).
+
+Checks (agent):
+
+- Every commit differs from its parent only in comments and whitespace, and no
+  `//` comment ends in a backslash.
+- `SporaGoldenRender --compare`: all ten scenarios identical.
+  SporaProcessorTest, SporaSelfTest and SporaMidiMappingTest: 0 failed.
+- Release builds of VST3 and Standalone with LTO: no warnings.
+
 ## Unreleased (after 0.1.0) Code tidy in the engine, wrapper, standalone and editor: output unchanged
 
 Date: 2026-12-21
