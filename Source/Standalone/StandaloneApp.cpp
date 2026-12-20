@@ -5,6 +5,7 @@
 
 namespace spora
 {
+// MIDI Mapping 設定パネルを収める独立ウィンドウ
 struct MappingWindow final : juce::DocumentWindow
 {
     explicit MappingWindow (StandaloneMidi& m)
@@ -24,6 +25,7 @@ struct MappingWindow final : juce::DocumentWindow
 
     StandaloneMidi& midi;
 };
+// Standalone のメインウィンドウ。標準の Options ボタンを差し替えて MIDI Mapping 項目を足す
 class StandaloneWindow final : public juce::StandaloneFilterWindow
 {
 public:
@@ -35,7 +37,7 @@ public:
         getDeviceManager().removeMidiInputDeviceCallback ({}, &pluginHolder->player);
         midi = std::make_unique<StandaloneMidi> (static_cast<SporaAudioProcessor&> (*getAudioProcessor()),
             deviceAccess, settings.getFile().getSiblingFile ("Spora-midi-mapping.xml"), true, &settings);
-        // JUCE has no extension hook for the private stock Options button.
+        // 標準の Options ボタンは非公開で拡張フックがないため、非表示にして自前ボタンへ置き換える
         for (auto* child : getChildren())
             if (auto* button = dynamic_cast<juce::TextButton*> (child))
                 if (button->getButtonText() == "Options")
@@ -48,7 +50,7 @@ public:
     {
         mappingWindow.reset();
         midi.reset();
-        // Holder teardown will remove its usual callback; leave its contract intact.
+        // StandalonePluginHolder の破棄処理が標準コールバックを外すため、先に元へ戻しておく
         getDeviceManager().addMidiInputDeviceCallback ({}, &pluginHolder->player);
     }
     void resized() override
@@ -56,6 +58,7 @@ public:
         StandaloneFilterWindow::resized();
         options.setBounds (8, 6, 72, getTitleBarHeight() - 8);
     }
+    // MIDI Mapping ウィンドウを表示して前面に出す
     void showMapping()
     {
         if (! mappingWindow)
@@ -64,6 +67,7 @@ public:
         mappingWindow->toFront (true);
     }
 private:
+    // Options メニューを開く。MIDI Mapping 追加とデフォルト復帰時の安全リセットを行う
     void showOptions()
     {
         juce::PopupMenu menu;
@@ -82,7 +86,7 @@ private:
                 safe->showMapping();
             else if (result == 4)
             {
-                // Preserve processor identity while the mapping/dialog references it.
+                // マッピング画面が参照し続けるため、プロセッサを作り直さず値と状態だけ初期化する
                 safe->pluginHolder->stopPlaying();
                 for (auto* p : safe->getAudioProcessor()->getParameters())
                     p->setValueNotifyingHost (p->getDefaultValue());
@@ -100,6 +104,7 @@ private:
     std::unique_ptr<MappingWindow> mappingWindow;
 };
 
+// Standalone アプリケーションのエントリポイント
 class StandaloneApp final : public juce::JUCEApplication
 {
 public:
@@ -109,14 +114,13 @@ public:
     void anotherInstanceStarted (const juce::String&) override {}
     void initialise (const juce::String& commandLine) override
     {
-        // Windows and the mapping panel are built before any editor exists, and
-        // the shared components read the palette in their constructors.
+        // ウィンドウやマッピング画面はエディタより先に作られるため、ここで先にパレットを適用する
         ui::installSporaPalette();
 
        #if JUCE_DEBUG
         if (commandLine.contains ("--editor-preview"))
         {
-            // Visual verification without opening devices or writing app settings.
+            // デバイスを開かず設定も書き換えずにエディタの見た目を検証するプレビューモード
             previewProcessor = std::make_unique<SporaAudioProcessor>();
             auto* editor = previewProcessor->createEditor();
             if (commandLine.contains ("advanced"))
@@ -129,9 +133,7 @@ public:
             };
             previewWindow = std::make_unique<EditorPreviewWindow>();
             previewWindow->setUsingNativeTitleBar (true);
-            // setContentOwned already sized the window to the editor; asking for
-            // a fixed size here would stretch the editor and make the capture
-            // disagree with what a host shows.
+            // setContentOwned がエディタ本来のサイズに合わせるため、そのサイズをそのまま使う
             previewWindow->setContentOwned (editor, true);
             previewWindow->centreWithSize (previewWindow->getWidth(), previewWindow->getHeight());
             previewWindow->setVisible (true);
@@ -139,7 +141,7 @@ public:
         }
         if (commandLine.contains ("--midi-mapping-preview"))
         {
-            // No audio initialisation or physical MIDI input in UI verification.
+            // オーディオ初期化や実機 MIDI 入力なしで MIDI Mapping 画面を検証するプレビューモード
             previewProcessor = std::make_unique<SporaAudioProcessor>();
             previewDevices = std::make_unique<PreviewDevices>();
             previewMidi = std::make_unique<StandaloneMidi> (*previewProcessor, *previewDevices,
@@ -180,8 +182,7 @@ public:
 
 private:
    #if JUCE_DEBUG
-    // The editor's controls live inside their section panels, so a preview
-    // switch has to look deeper than the direct children.
+    // 各コントロールはセクションパネルの子として配置されるため、子階層まで再帰探索する
     static juce::Component* findByID (juce::Component& parent, const juce::String& id)
     {
         for (auto* child : parent.getChildren())
