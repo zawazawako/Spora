@@ -16,8 +16,7 @@
 namespace spora
 {
 
-//==============================================================================
-// DSP core. Depends only on juce_core / juce_audio_basics (PLAN §2.0).
+// Spora の DSP 本体。juce_core と juce_audio_basics だけに依存する
 class SporaEngine
 {
 public:
@@ -29,60 +28,42 @@ public:
     void panic();
     void recoverAfterPause() noexcept;
 
-    // normalized: 0..1 across the descriptor range. Smoothing happens inside.
+    // 0..1 に正規化したパラメータ値を渡す。平滑化は内部で行う
     void setParameter (int index, float normalized);
 
-    // Host tempo, read by PluginProcessor::processBlock from the PlayHead (PLAN §2.0
-    // keeps juce_audio_processors out of the engine, so only the plain BPM double
-    // crosses the boundary). 0 or negative means "no host tempo available", in which
-    // case the `bpm` parameter is used instead when clockSync = Sync (direction
-    // 0710_3 §2). Safe to call once per block from the audio thread; recompute is
-    // skipped when the value has not changed.
+    // ホストのテンポを渡す。0 以下なら取得不可とみなし、Sync 時は BPM パラメータを使う
     void setHostTempo (double bpmOrZero) noexcept;
 
     static const ParamDesc* getParamDescs (int& count);
 
-    // observation hooks for the offline self-test harness (not used by the plugin)
-    int getActiveGrainCount() const noexcept       { return grains.activeCount(); }
-    juce::int64 getTotalGrainsSpawned() const noexcept { return grains.totalSpawned(); }
-    juce::int64 getTotalGrainsRejected() const noexcept{ return grains.totalRejected(); }
-    juce::int64 getTotalGrainsReversed() const noexcept{ return grains.totalReversed(); }
-    juce::int64 getFireEventCount() const noexcept { return sched.fireEventCount(); }
-    juce::int64 getGrainsFromSlots() const noexcept { return grainsFromSlots; }   // harness observation
-    double getFireIntervalCV() const noexcept      { return sched.fireIntervalCV(); }
-
-    // Feed watchdog observation hooks (PLAN §3.6, direction 0709_3 §3; self-test use)
-    float getWatchdogGainMin() const noexcept      { return feedPath.watchdogGainMin(); }
-
-    // Release capture-hold observation hooks (self-test/diagnostic use only): plain
-    // reads of the state machine, safe to call from the harness between blocks.
-    // 0 = active, 1 = held, 2 = expired.
-    int getCaptureStateDebug() const noexcept      { return static_cast<int> (captureHold.state()); }
-    int getRingWriteIndexDebug() const noexcept    { return ring.writeIndex(); }
-    int getLastLoudIdxDebug() const noexcept       { return captureHold.lastLoudIndex(); }
-    int getFreezeHeadDebug (int slot) const noexcept { return freezeSlots.headIndex (slot); }
+    // 診断・オフラインテスト用。プラグイン本体からは使わない
+    int getActiveGrainCount() const noexcept            { return grains.activeCount(); }
+    juce::int64 getTotalGrainsSpawned() const noexcept  { return grains.totalSpawned(); }
+    juce::int64 getTotalGrainsRejected() const noexcept { return grains.totalRejected(); }
+    juce::int64 getTotalGrainsReversed() const noexcept { return grains.totalReversed(); }
+    juce::int64 getFireEventCount() const noexcept      { return sched.fireEventCount(); }
+    juce::int64 getGrainsFromSlots() const noexcept     { return grainsFromSlots; }
+    double getFireIntervalCV() const noexcept           { return sched.fireIntervalCV(); }
+    float getWatchdogGainMin() const noexcept           { return feedPath.watchdogGainMin(); }
+    int getCaptureStateDebug() const noexcept           { return static_cast<int> (captureHold.state()); }
+    int getRingWriteIndexDebug() const noexcept         { return ring.writeIndex(); }
+    int getLastLoudIdxDebug() const noexcept            { return captureHold.lastLoudIndex(); }
+    int getFreezeHeadDebug (int slot) const noexcept    { return freezeSlots.headIndex (slot); }
 
 private:
-    static float softClip (float x) noexcept;   // transparent below knee, tanh above, |y| < 1
+    static float softClip (float x) noexcept;
 
     int fireGrains (int count, int forcedFreezeSlot = -1,
                     int forcedLengthSamples = 0,
                     bool fastAttackWindow = false) noexcept;
-
-    // Recomputes the scheduler's Sync period from clockSync/syncDiv/bpm/hostBpm, but
-    // only when one of those inputs actually changed (direction 0710_3 §2: no
-    // unconditional per-block recompute). Called from setParameter() and
-    // setHostTempo().
     void updateSyncPeriod() noexcept;
-
     void computeDecayCoeffs (float decayAmount) noexcept;
-
     bool isFreezeOn (int slot) const noexcept;
 
     double sr = 48000.0;
     bool   prepared = false;
 
-    std::array<float, numParams> plainValue {}; // de-normalized targets
+    std::array<float, numParams> plainValue {};   // 実際の単位に戻したパラメータ値
 
     juce::SmoothedValue<float> inputGainSm, outputGainSm, mixSm, monoSm;
     juce::SmoothedValue<float> ageSm, feedGainSm;
@@ -90,72 +71,52 @@ private:
     std::array<float, FreezeSlots::numSlots> freezeLevelGainCurrent {};
 
     RingBuffer     ring;
-    FreezeSlots    freezeSlots;   // 3 snapshot slots (PLAN §3.7, direction 0711_3)
+    FreezeSlots    freezeSlots;
     GrainEngine    grains;
     GrainScheduler sched;
-    HazeDiffuser   diffuser;    // wet-bus diffusion (PLAN §3.10, direction 0709_2); sits
-                                 // between grain synthesis and AgeChain (see process())
+    HazeDiffuser   diffuser;
     AgeChain       ageChain;
     FeedPath       feedPath;
     CaptureHold    captureHold;
-    juce::Random   rng { 0x51023a };            // engine-owned, audio thread only (PLAN §3.2)
+    juce::Random   rng { 0x51023a };   // オーディオスレッド専用の乱数
 
-    // wow: shared sine LFO driving the granular read-position offset (PLAN §3.5,
-    // direction 0709_3 §2). Lives in the engine, not AgeChain, because every grain
-    // must read the same offset on a given sample.
+    // ワウとフラッター。全グレイン共通の読み出し位置オフセットとしてエンジンが持つ
     double wowPhase = 0.0;
-    double wowPhaseInc = 0.0;      // 2*pi*0.7 Hz / sr
-
-    // flutter: fast, irregular wobble layered on top of wow (PLAN §3.5, direction
-    // 0710_2 §3.2). One-pole-smoothed uniform noise, ~6 Hz cutoff; its offset is
-    // summed with the wow offset before being handed to GrainEngine::renderAdd, so
-    // the renderAdd signature (one shared offset) does not change.
+    double wowPhaseInc = 0.0;      // 0.7 Hz サイン波 LFO の位相増分
     float  flutterState = 0.0f;
-    float  flutterCoeff = 0.0f;        // one-pole pole, recomputed once in prepare()
-    float  flutterNorm = 1.0f;         // undoes the one-pole's amplitude shrink, prepare()-computed
+    float  flutterCoeff = 0.0f;    // 約 6 Hz の 1 次ローパス係数
+    float  flutterNorm = 1.0f;     // ローパスによる振幅の減衰を補う正規化係数
 
-    // feed path state (PLAN §3.6, direction 0709_3 §3)
-    float feedReturn = 0.0f;       // one-sample-delayed feedback added at the ring write
+    float feedReturn = 0.0f;       // 1 サンプル遅れでリング書込に足す帰還信号
 
-    // BPM sync (PLAN §3.2, direction 0710_3 §2). hostBpm crosses the juce_audio_
-    // processors boundary as a plain double set once per block by the wrapper; the
-    // last* fields let updateSyncPeriod() skip its (cheap, but not free-per-sample)
-    // recompute unless clockSync/syncDiv/bpm/hostBpm actually changed. Defaults mirror
-    // the descriptor defaults (clockSync=Free, syncDiv="1/4"=index 4, bpm=120,
-    // hostBpm=0) so the first updateSyncPeriod() call after prepare() is a no-op
-    // exactly when nothing has changed from those defaults.
+    // BPM 同期。値が変わったときだけ周期を再計算するための前回値
     double hostBpm = 0.0;
     bool   lastSyncOn = false;
     int    lastSyncDivIdx = 4;
     double lastBpmParam = 120.0;
     double lastHostBpmUsed = 0.0;
 
-    // Decay: material-age falloff plus a per-grain monotonic lifetime envelope.
-    // It has no shared generation gate or onset state (direction 0730_5).
+    // Decay。読み出し素材の経過時間減衰とグレインごとの寿命エンベロープ
     float decayTau = 8.0f;
     float grainDecayMul = 1.0f;
     int   decayToMinus60Samples = 1;
     float lastDecayForTau = -1.0f;
 
-    // Bounded Freeze maintenance layer (direction 0730_3): one 250 ms grain every
-    // 125 ms for each ON slot, hence at most two maintenance voices per slot.
+    // Freeze 維持レイヤー。ON のスロットごとに 250 ms グレインを 125 ms 間隔で最大 2 ボイス維持する
     std::array<int, FreezeSlots::numSlots> freezeMaintenanceCountdown {};
     int freezeMaintenanceLengthSamples = 1;
 
-    juce::int64 grainsFromSlots = 0;   // harness observation: grains sourced from a slot
+    // 診断: Freeze スロットから発火したグレインの累計
+    juce::int64 grainsFromSlots = 0;
 
-    // panic state machine (PLAN §3.8; extended by direction 0711_3 to also cascade
-    // through the Freeze slot buffers). clearStage walks ring -> slot0 -> slot1 ->
-    // slot2 -> done, sharing one 16384-sample/block clear budget across all four
-    // buffers (a stage's leftover budget rolls into the next stage within the same
-    // block, rather than each buffer getting its own full 16384/block allowance).
+    // Panic の状態機械。20 ms フェードのあと、リングと 3 スロットを 16384 サンプル/ブロックで順に消す
     std::atomic<bool> panicPending { false };
-    int panicFadeRemaining = 0;   // 20 ms wet fade, then kill grains + start split clear
+    int panicFadeRemaining = 0;
     int panicFadeLength = 1;
     enum class ClearStage { ring, slot0, slot1, slot2, done };
     ClearStage clearStage = ClearStage::done;
-    int clearRemaining = 0;       // samples left to clear in the *current* stage's buffer
-    int clearCursor = 0;          // cursor within the current stage's buffer
+    int clearRemaining = 0;
+    int clearCursor = 0;
 
     JUCE_DECLARE_NON_COPYABLE (SporaEngine)
 };

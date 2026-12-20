@@ -4,26 +4,14 @@
 namespace spora
 {
 
-// Pitch selector: the fourth choice is a perfect fourth below (-5 semitones).
-// Choice count, ID, default index, and ordering are unchanged.
 static const char* const pitchChoices[] = { "+12", "+7", "0", "-5", "-12" };
 
-// Chance (direction 0710_2 §2): replaces `pitchMode` in the same enum/descriptor
-// slot. `pitch` selects the center semitone; `chance` selects how far/likely a
-// per-grain semitone *delta* is drawn from {-12,-5,0,+7,+12}. The composed ratio is
-// center-ratio * delta-ratio, computed here in a compile-time table so fireGrains()
-// never calls pow()/std::pow at fire time (PLAN §0 rule: no unnecessary per-sample
-// or per-event heavy math).
-//
-// kCenterRatio matches the `pitch` selector's ratios/order (+12,+7,0,-5,-12) - it is
-// what pitchRatios used to be before this table subsumed it.
-// kDeltaRatio is the same five ratios in ascending-semitone order (-12,-5,0,+7,+12),
-// which happens to be kCenterRatio reversed.
+// Pitch の中心音程と Chance のランダム変位を合成したピッチ比の表。
+// 発火時の pow を避けるためコンパイル時に 5×5 通りをすべて計算する
 static constexpr double kCenterRatio[5] = { 2.0, 1.4983, 1.0, 0.749153538, 0.5 };
 static constexpr double kDeltaRatio[5]  = { 0.5, 0.749153538, 1.0, 1.4983, 2.0 };
 
-// delta index constants (direction 0710_2 §2): the "pairs" the chance distribution
-// draws from. Ascending order -12,-5,0,+7,+12 -> indices 0,1,2,3,4.
+// 変位テーブルの添字。昇順の -12, -5, 0, +7, +12 に対応する
 static constexpr int kDeltaCenterIdx = 2;
 static constexpr int kDeltaLowerPair[2] = { 0, 1 };   // -12, -5
 static constexpr int kDeltaUpperPair[2] = { 3, 4 };   // +7, +12
@@ -37,14 +25,10 @@ static constexpr std::array<std::array<double, 5>, 5> buildChanceRatioTable() no
     return t;
 }
 
-// 5x5 = 25 composed ratios, computed entirely at compile time (constexpr). Range is
-// 0.25 (center -12 * delta -12) .. 4.0 (center +12 * delta +12), i.e. +/-24 semitones
-// (direction 0710_2 §2).
+// 中心音程 × 変位の 25 通り。範囲は 0.25〜4.0 で ±24 半音に対応する
 static constexpr std::array<std::array<double, 5>, 5> kChanceRatioTable = buildChanceRatioTable();
 
-// Draws a per-grain delta index (0..4, matching kDeltaRatio's ascending order) from
-// the chance distribution described in direction 0710_2 §2. Cheap arithmetic only
-// (no pow/alloc), safe to call once per grain at fire time.
+// Chance の値からグレイン 1 個分の変位インデックス 0..4 を抽選する
 static int chooseChanceDeltaIndex (float chance, juce::Random& rng) noexcept
 {
     constexpr float tau = 0.7f;
@@ -57,16 +41,14 @@ static int chooseChanceDeltaIndex (float chance, juce::Random& rng) noexcept
 
     if (a <= tau)
     {
-        // inner zone: probability a/tau of randomizing to the sign-direction pair,
-        // otherwise the grain stays at the center delta.
+        // |chance| <= 0.7: 確率 |chance|/0.7 で符号方向のペアから選び、それ以外は中心に留まる
         const float p = a / tau;
         if (rng.nextFloat() >= p)
             return kDeltaCenterIdx;
         return pair[rng.nextInt (2)];
     }
 
-    // wide-open zone: blend "sign pair only" with "all five uniform" by
-    // beta = (a-tau)/(1-tau), reaching a full uniform draw (incl. center) at a=1.
+    // |chance| > 0.7: 符号方向のペアのみから全 5 音程の一様分布へ線形に広げる
     const float beta = (a - tau) / (1.0f - tau);
     float probs[5] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
     probs[static_cast<size_t> (pair[0])] += (1.0f - beta) * 0.5f;
@@ -82,16 +64,12 @@ static int chooseChanceDeltaIndex (float chance, juce::Random& rng) noexcept
         if (r < cum)
             return i;
     }
-    return 4;   // float-rounding fallback
+    return 4;   // 浮動小数点の丸め誤差に対するフォールバック
 }
 
-// Sync (direction 0710_3 §1): "Free" leaves the clock knob's log mapping in charge;
-// "Sync" switches the scheduler's period to the syncDiv/bpm/host-tempo computation
-// (§2, SporaEngine::updateSyncPeriod()).
 static const char* const clockSyncChoices[] = { "Free", "Sync" };
 
-// syncDiv (direction 0710_3 §1/§2): note values, ordered to match the beatsTable in
-// SporaEngine::updateSyncPeriod() index-for-index.
+// updateSyncPeriod() 内の beatsTable と同じ並びにする
 static const char* const syncDivChoices[] =
 {
     "1/1", "1/2.", "1/2", "1/4.", "1/4", "1/4T", "1/8.", "1/8", "1/8T", "1/16"
@@ -119,30 +97,27 @@ static const ParamDesc paramDescs[numParams] =
     { "outputGain", "Output",   ParamDesc::Type::Float, -24.0f,  6.0f, -3.0f },
     { "haze",       "Haze",     ParamDesc::Type::Float, 0.0f, 1.0f, 0.3f },
     { "chance",     "Chance",   ParamDesc::Type::Float, -1.0f, 1.0f, 0.0f },
-    // Clock BPM sync + clock randomize + Decay (direction 0710_3 §1).
     { "clockSync",  "Sync",     ParamDesc::Type::Choice, 0, 0, 0, clockSyncChoices, 2, 0 },
     { "syncDiv",    "Div",      ParamDesc::Type::Choice, 0, 0, 0, syncDivChoices, 10, 4 },
     { "bpm",        "BPM",      ParamDesc::Type::Float, 40.0f, 240.0f, 120.0f },
     { "clockRand",  "Rand",     ParamDesc::Type::Float, -1.0f, 1.0f, 0.0f },
     { "decay",      "Decay",    ParamDesc::Type::Float, 0.0f, 1.0f, 0.0f },
-    // Release - input-stop capture hold (PLAN §3.12, direction 0711_1 §1).
     { "release",    "Release",  ParamDesc::Type::Float, 0.0f, 1.0f, 0.0f },
-    // Per-slot Freeze output trims (direction 0730_4). Appended for state/index
-    // compatibility; GenericAudioProcessorEditor exposes them automatically.
     { "freeze1Level", "Freeze 1 Level", ParamDesc::Type::Float, -24.0f, 0.0f, -6.0f },
     { "freeze2Level", "Freeze 2 Level", ParamDesc::Type::Float, -24.0f, 0.0f, -6.0f },
     { "freeze3Level", "Freeze 3 Level", ParamDesc::Type::Float, -24.0f, 0.0f, -6.0f },
-    // Input source (direction 0730_7). Stereo is the compatibility default.
     { "inputSource", "Input Source", ParamDesc::Type::Choice, 0, 0, 0,
       inputSourceChoices, 4, 3 },
 };
 
+// 全パラメータの定義配列と個数を返す
 const ParamDesc* SporaEngine::getParamDescs (int& count)
 {
     count = numParams;
     return paramDescs;
 }
 
+// 各パラメータの既定値を plainValue に詰める
 SporaEngine::SporaEngine()
 {
     for (int i = 0; i < numParams; ++i)
@@ -157,10 +132,12 @@ SporaEngine::SporaEngine()
     }
 }
 
+// サンプルレートに合わせて全バッファを確保し、係数とスムーザーを初期化する
 void SporaEngine::prepare (double sampleRate, int)
 {
     sr = sampleRate;
 
+    // スムーザーの初期化
     const double smoothSec = 0.02;
     inputGainSm.reset (sr, smoothSec);
     outputGainSm.reset (sr, smoothSec);
@@ -186,29 +163,25 @@ void SporaEngine::prepare (double sampleRate, int)
         freezeLevelGainCurrent[static_cast<size_t> (slot)] = gain;
     }
 
-    ring.prepare (static_cast<int> (4.0 * sr));            // 4.0 s mono buffer (PLAN §2.2)
-    freezeSlots.prepare (ring.length(), sr);    // 3 snapshot slots, same length as the
-                                                 // live ring (PLAN §3.7, direction 0711_3;
-                                                 // fadeLengthSamples computed from sr, 0712_1 §2)
+    // 各 DSP モジュールの初期化。読み込み直後にフェードインしないよう Haze と Age は即時反映する
+    ring.prepare (static_cast<int> (4.0 * sr));
+    freezeSlots.prepare (ring.length(), sr);
     grains.prepare();
     sched.prepare (sr);
     sched.setClock (plainValue[pClock]);
     sched.setBlur (plainValue[pBlur]);
     diffuser.prepare (sr);
-    diffuser.primeHaze (plainValue[pHaze]);   // no 20 ms fade-in at load time (PLAN §3.10)
+    diffuser.primeHaze (plainValue[pHaze]);
     ageChain.prepare (sr);
     ageChain.primeAge (plainValue[pAge]);
     feedPath.prepare (sr, plainValue[pAge]);
 
+    // ワウとフラッターの係数。強いローパスで縮んだノイズ分散を flutterNorm で概ね ±1 に戻す
     wowPhase = 0.0;
-    wowPhaseInc = juce::MathConstants<double>::twoPi * 0.7 / sr;   // 0.7 Hz wow LFO (PLAN §3.5)
+    wowPhaseInc = juce::MathConstants<double>::twoPi * 0.7 / sr;
 
     flutterState = 0.0f;
-    flutterCoeff = static_cast<float> (std::exp (-2.0 * juce::MathConstants<double>::pi * 6.0 / sr));   // ~6 Hz one-pole
-    // A one-pole this heavy shrinks the noise variance by (1-c)/(1+c) (~1/2500 at
-    // 48 kHz), which would leave the flutter ~0.5 cents deep - inaudible. Normalize
-    // the smoothed state back to roughly unit spread so flutterDepthSamples means
-    // what it says (direction 0710_2 §3.2: "flutterState は概ね ±1").
+    flutterCoeff = static_cast<float> (std::exp (-2.0 * juce::MathConstants<double>::pi * 6.0 / sr));
     flutterNorm = std::sqrt ((1.0f + flutterCoeff) / juce::jmax (1.0e-6f, 1.0f - flutterCoeff));
 
     feedReturn = 0.0f;
@@ -227,11 +200,12 @@ void SporaEngine::prepare (double sampleRate, int)
     freezeMaintenanceLengthSamples = juce::jmax (16, static_cast<int> (0.250 * sr));
     captureHold.reset (ring.writeIndex());
 
-    updateSyncPeriod();   // establish initial Sync/Free period state (direction 0710_3 §2)
+    updateSyncPeriod();
 
     prepared = true;
 }
 
+// 再生停止やリセット時に全バッファと DSP の内部状態を即座に初期化する
 void SporaEngine::reset()
 {
     if (! prepared)
@@ -251,7 +225,7 @@ void SporaEngine::reset()
     }
 
     ring.clear();
-    freezeSlots.reset();   // all slots inactive + cleared, immediate (PLAN §3.7)
+    freezeSlots.reset();
     grains.killAll();
     sched.reset();
     diffuser.reset();
@@ -273,31 +247,32 @@ void SporaEngine::reset()
     clearCursor = 0;
 }
 
+// 次の process() で Panic のフェードと分割クリアを開始させる
 void SporaEngine::panic()
 {
     panicPending.store (true, std::memory_order_release);
 }
 
-// Freeze の ON/OFF 判定
+// Freeze スロットの ON/OFF を返す
 bool SporaEngine::isFreezeOn (int slot) const noexcept
 {
     return plainValue[static_cast<size_t> (pFreeze1 + slot)] >= 0.5f;
 }
 
-// ホストの呼び出しが止まった後に、鳴らすべきでない音を消す
-// process()と同じスレッドで、process()の直前に呼ぶ
+// ホストの呼び出しが止まった後に、鳴らすべきでない音を消す。
+// process() と同じスレッドで、process() の直前に呼ぶ
 void SporaEngine::recoverAfterPause() noexcept
 {
     if (! prepared)
         return;
 
-    // Freeze: 止まる前からONであり続けているスロットだけ残す
+    // 止まる前から ON のままのスロットだけ残す
     for (int slot = 0; slot < FreezeSlots::numSlots; ++slot)
     {
         const bool onNow = isFreezeOn (slot);
         if (freezeSlots.wasOn (slot) && onNow)
         {
-            // コピーの途中なら写しきって、リングを読んでいたグレインをスロットへ移す
+            // コピー途中なら最後までコピーし、リングを読んでいたグレインをスロットへ移す
             if (freezeSlots.isCopying (slot))
             {
                 freezeSlots.finishCopyNow (slot, ring);
@@ -312,11 +287,11 @@ void SporaEngine::recoverAfterPause() noexcept
         }
     }
 
-    // ホスト停止前の入力を読むグレインを止めてからリングを消す
+    // 停止前の入力を読むグレインを止めてからリングを消す
     grains.killSource (&ring);
     ring.clear();
 
-    // Haze、Age、Feed に保持されている音を消す
+    // Haze、Age、Feed に残った音を消す
     diffuser.reset();
     ageChain.reset();
     feedPath.reset();
@@ -326,6 +301,7 @@ void SporaEngine::recoverAfterPause() noexcept
     captureHold.reset (ring.writeIndex());
 }
 
+// 正規化値 0..1 を実際の単位に戻して保存し、スムーザーや各モジュールへ反映する
 void SporaEngine::setParameter (int index, float normalized)
 {
     if (index < 0 || index >= numParams)
@@ -372,21 +348,12 @@ void SporaEngine::setParameter (int index, float normalized)
         case pClock:      sched.setClock (plain); break;
         case pBlur:       sched.setBlur (plain); break;
 
-        // BPM sync (PLAN §3.2, direction 0710_3 §2): setParameter() is called every
-        // block for every param regardless of whether the value changed (see
-        // PluginProcessor::processBlock), so the "recompute only on change" guard
-        // lives inside updateSyncPeriod() itself.
         case pClockSync:
         case pSyncDiv:
         case pBpm:        updateSyncPeriod(); break;
 
-        // Clock randomize (PLAN §3.2, direction 0710_3 §3): applied per-fire inside
-        // GrainScheduler::tick(), so it is simply forwarded.
         case pClockRand:  sched.setClockRand (plain); break;
 
-        // Decay (PLAN §3.11, direction 0730_5): material age plus an independent
-        // per-grain lifetime. There is no onset-driven shared generation envelope.
-        // Coefficients update only when the parameter changes.
         case pDecay:
             if (plain != lastDecayForTau)
                 computeDecayCoeffs (plain);
@@ -396,10 +363,11 @@ void SporaEngine::setParameter (int index, float normalized)
             captureHold.setRelease (plain);
             break;
 
-        default: break;   // pitch/spread are read at fire time (PLAN §3.4: next fire)
+        default: break;   // Pitch、Spread、Chance などは次のグレイン発火時に読む
     }
 }
 
+// ホストのテンポを受け取り、値が変わったときだけ同期周期を更新する
 void SporaEngine::setHostTempo (double bpmOrZero) noexcept
 {
     if (hostBpm == bpmOrZero)
@@ -408,11 +376,10 @@ void SporaEngine::setHostTempo (double bpmOrZero) noexcept
     updateSyncPeriod();
 }
 
+// 同期設定かテンポが変わったときだけ、スケジューラの同期周期を再計算する
 void SporaEngine::updateSyncPeriod() noexcept
 {
-    // beats-per-fire for each syncDiv choice, index-for-index with syncDivChoices
-    // (direction 0710_3 §2): 1/1=4, 1/2.=3, 1/2=2, 1/4.=1.5, 1/4=1, 1/4T=2/3,
-    // 1/8.=0.75, 1/8=0.5, 1/8T=1/3, 1/16=0.25.
+    // syncDivChoices に対応する 1 発火あたりの拍数
     static constexpr double beatsTable[10] =
     {
         4.0, 3.0, 2.0, 1.5, 1.0, 2.0 / 3.0, 0.75, 0.5, 1.0 / 3.0, 0.25
@@ -422,8 +389,6 @@ void SporaEngine::updateSyncPeriod() noexcept
     const int    divIdx   = juce::jlimit (0, 9, static_cast<int> (plainValue[pSyncDiv]));
     const double bpmParam = static_cast<double> (plainValue[pBpm]);
 
-    // Recompute only when one of the sync inputs actually changed (direction 0710_3
-    // §2: no unconditional per-block recompute).
     if (syncOn == lastSyncOn && divIdx == lastSyncDivIdx
         && bpmParam == lastBpmParam && hostBpm == lastHostBpmUsed)
         return;
@@ -435,13 +400,12 @@ void SporaEngine::updateSyncPeriod() noexcept
 
     if (! syncOn)
     {
-        sched.setSyncPeriodMs (0.0);   // 0 = Free: scheduler falls back to the clock knob
+        sched.setSyncPeriodMs (0.0);
         return;
     }
 
-    // Host tempo takes priority when available; otherwise fall back to the bpm
-    // parameter (PLAN §3.2, direction 0710_3 §2). No phase/beat-head alignment - the
-    // scheduler stays free-running, only its period changes (click avoidance).
+    // ホストのテンポを優先し、取得できないときは BPM パラメータを使う。
+    // クリックを避けるため拍の位相合わせはせず、周期だけを変える
     const double effectiveBpm = hostBpm > 0.0 ? hostBpm : bpmParam;
     const double periodMs = effectiveBpm > 0.0
         ? juce::jlimit (40.0, 6000.0, (60000.0 / effectiveBpm) * beatsTable[static_cast<size_t> (divIdx)])
@@ -449,8 +413,7 @@ void SporaEngine::updateSyncPeriod() noexcept
     sched.setSyncPeriodMs (periodMs);
 }
 
-// Decay の係数を求める。Decay は効果の量で、0 でバイパス、1 で寿命がいちばん短い。
-// もとの曲線は、残る量 1 - Decay を通して保っている
+// Decay の係数を求める。0 でバイパス、1 で寿命がいちばん短い
 void SporaEngine::computeDecayCoeffs (float decayAmount) noexcept
 {
     lastDecayForTau = decayAmount;
@@ -463,11 +426,10 @@ void SporaEngine::computeDecayCoeffs (float decayAmount) noexcept
         : std::exp (-6.907755f / (decayToMinus60Sec * static_cast<float> (sr)));
 }
 
+// 最終段のソフトクリップ。0.5 以下は線形に通し、0.5 超は tanh で ±1 未満に抑える
 float SporaEngine::softClip (float x) noexcept
 {
     if (! std::isfinite (x)) return 0.0f;
-    // Linear below the knee so nominal levels pass untouched; tanh above,
-    // asymptotic to +/-1.0 (PLAN §0 rule 9).
     constexpr float knee = 0.5f;
     const float ax = std::abs (x);
     if (ax <= knee)
@@ -476,6 +438,7 @@ float SporaEngine::softClip (float x) noexcept
     return sign * (knee + (1.0f - knee) * std::tanh ((ax - knee) / (1.0f - knee)));
 }
 
+// グレインを count 個発火する。Freeze 維持用グレインが発火できたときはその長さを返す
 int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
                              int forcedLengthSamples,
                              bool fastAttackWindow) noexcept
@@ -490,31 +453,20 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
     const int centerIdx = juce::jlimit (0, 4, static_cast<int> (plainValue[pPitch]));
     const float chance = plainValue[pChance];
 
-    // level compensation so wet loudness stays roughly constant across blur/clock
-    // (window RMS ~0.61, uncorrelated overlap adds as sqrt(density))
+    // 重なり数 D に対して sqrt(D) で音量を補正し、Blur や Clock による音量差を抑える
     const float ampBase = juce::jmin (1.5f, 1.3f / std::sqrt (sched.sustainedDensity()));
 
     const double safety = 0.010 * sr;
     const float reverseProb = 0.4f * haze;
 
-    // Freeze source candidates (PLAN §3.7, direction 0711_3): gather the currently
-    // active slot indices once per fireGrains() call (the active set cannot change
-    // mid-call - freezeSlots' on/off edges and copy ticks are block-rate, handled
-    // once per block in process() before fireGrains() is ever reached). When no slot
-    // is active, no rng draw happens below at all, so the pre-freeze RNG sequence -
-    // and therefore every existing statistical self-test - is bit-for-bit unchanged.
-    // isSelectable() includes copying as well as active/fading (direction 0730_2).
-    // A copying slot reads its ON-edge-fixed loop from the live ring until the
-    // split copy completes.
+    // 読み先候補となる Freeze スロットを集める。候補が 0 のときは抽選で乱数を消費しない
     int activeSlotIdx[FreezeSlots::numSlots];
     int numActiveSlots = 0;
     for (int s = 0; s < FreezeSlots::numSlots; ++s)
         if (freezeSlots.isSelectable (s))
             activeSlotIdx[numActiveSlots++] = s;
 
-    // Once a finite Release has expired, old material still resident in the live
-    // ring must not be selected again. Freeze slots remain independent and continue
-    // normally (direction 0730_1).
+    // 有限の Release が期限切れのときはライブのリングを選ばない。Freeze は独立して鳴り続ける
     const bool liveSourceAllowed = ! (plainValue[pRelease] > 0.0f
                                       && captureHold.state() == CaptureHold::State::expired);
     if (! liveSourceAllowed && numActiveSlots == 0)
@@ -522,14 +474,11 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
 
     for (int k = 0; k < count; ++k)
     {
-        // per-grain composed pitch ratio (direction 0710_2 §2): `pitch` selects the
-        // center row, `chance` draws a per-grain semitone-delta column from the
-        // precomputed 25-entry table. Decided once here at fire time, matching the
-        // "next fire" principle already used for pitch/spread.
+        // ピッチ比、長さ、逆再生の決定
         const int deltaIdx = chooseChanceDeltaIndex (chance, rng);
         const double ratio = kChanceRatioTable[static_cast<size_t> (centerIdx)][static_cast<size_t> (deltaIdx)];
 
-        // per-grain length variation +/-20% breaks the mechanical repeat
+        // 長さを ±20 % 揺らして機械的な繰り返しを避ける
         const double lu = rng.nextDouble() * 2.0 - 1.0;
         int lengthSamples = forcedLengthSamples > 0
             ? juce::jmax (16, forcedLengthSamples)
@@ -540,11 +489,8 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
 
         bool reverse = rng.nextFloat() < reverseProb;
 
-        // Per-grain source selection (PLAN §3.7, direction 0711_3): uniform choice
-        // among {live, each active Freeze slot}. Moved ahead of the minDelay/maxDelay
-        // safety computation below. Direction 0730_1 now gives slots a moving local
-        // head and a one-second source region; choosing the source first is still
-        // required because both the head velocity and valid span are source-specific.
+        // 読み先の選択。ライブと有効な Freeze スロットから一様に選ぶ。
+        // 読み先ごとにヘッド速度とバッファ長が違うため、遅延範囲の計算より先に決める
         const RingBuffer* sourceBuf = liveSourceAllowed ? &ring : nullptr;
         int headIdx = liveSourceAllowed ? ring.writeIndex() : 0;
         int sourceStart = 0;
@@ -570,14 +516,9 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
                     ? &ring : &freezeSlots.buffer (slotIdx);
                 sourceStart = freezeSlots.loopStartIndex (slotIdx);
                 headIdx = freezeSlots.playbackOffsetSamples (slotIdx);
-                ++grainsFromSlots;   // harness observation only
+                ++grainsFromSlots;
 
-                // Freeze OFF fade-out (PLAN §3.7, direction 0712_1 §2): decided once
-                // here at fire time, matching the "next fire" principle used
-                // elsewhere. Grains already spawned from this slot are never
-                // revisited. Same "-60 dB exactly at the deadline" shape as
-                // Release's Held decay below (single exp() per grain, not per
-                // sample).
+                // フェード中のスロットは発火時点で -60 dB 曲線のゲインを掛ける
                 if (freezeSlots.isFading (slotIdx))
                 {
                     const float t = static_cast<float> (freezeSlots.fadeElapsedSamples (slotIdx));
@@ -587,23 +528,15 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
             }
         }
 
-        // headVel: the source head's relative approach rate, in samples/sample. The
-        // live ring's write head advances at 1/sample *unless* Release's capture-hold
-        // has it in Held (PLAN §3.12, direction 0712_1 §1: the Held write head is
-        // physically static, so a live
-        // selection must use headVel=0 there too - otherwise a short-delay grain
-        // reads straight through the still-write head into the near-silent tail
-        // recorded right as Held was entered, which is what caused the "pulsing"
-        // complaint). Freeze playback heads advance at 1/sample (direction 0730_1).
+        // 安全な読み出し遅延範囲の計算。
+        // 保持中のライブ書き込みヘッドは止まっているので速度 0、それ以外は 1 サンプル/サンプル
         const double headVel = (selectedSlotIdx < 0
                                 && captureHold.state() == CaptureHold::State::held) ? 0.0 : 1.0;
         const double len = selectedSlotIdx >= 0
             ? static_cast<double> (freezeSlots.loopLengthSamplesTotal())
             : bufferLen;
 
-        // A symmetric long grain can keep rising after the rest of a short Decay
-        // has already become inaudible. Bound live-grain duration to the selected
-        // -60 dB time; Freeze and exact Decay bypass retain their old lengths.
+        // 短い Decay のときにライブグレインが長すぎないよう、-60 dB 時間に収める
         if (selectedSlotIdx < 0 && plainValue[pDecay] > 0.0001f
             && lengthSamples > decayToMinus60Samples)
         {
@@ -611,14 +544,7 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
             L = static_cast<double> (lengthSamples);
         }
 
-        // keep the read span inside valid past material (PLAN §3.1), evaluated with
-        // this grain's own ratio - chance can vary the ratio per grain (and reach the
-        // +/-24-semitone extremes 0.25/4.0), so minDelay/maxDelay are computed inside
-        // the loop (direction 0710_1 §2, extended by 0710_2 §2.1, source-relative
-        // headVel added 2026-07-12).
-        // forward: the read tap closes on a moving head (or approaches a static Held
-        // live head) at (ratio-headVel)/sample.
-        // reverse: the read walks away from the head at (headVel+ratio)/sample.
+        // 再生中に書き込みヘッドを追い越さず、有効な過去データ内に収まる遅延範囲を求める
         double minDelay, maxDelay;
         const auto computeForward = [&] () noexcept
         {
@@ -636,8 +562,7 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
             computeReverse();
             if (maxDelay < minDelay)
             {
-                // reverse safety condition cannot be met for this ratio/length: fire
-                // forward instead of rejecting the grain (direction 0710_2 §2.1).
+                // 逆再生で範囲を満たせないときは、捨てずに正再生へ切り替える
                 reverse = false;
                 computeForward();
             }
@@ -649,9 +574,7 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
 
         if (minDelay > maxDelay)
         {
-            // extreme composed ratio: shrink the grain length so the safety condition
-            // can be satisfied, rather than degenerating to a single fixed delay
-            // (direction 0710_2 §2.1).
+            // 極端なピッチ比で範囲が取れないときは、グレイン長を縮めて再計算する
             const double Leff = juce::jmin (L, 0.25 * len / juce::jmax (1.0, ratio));
             lengthSamples = juce::jmax (16, static_cast<int> (Leff));
             L = static_cast<double> (lengthSamples);
@@ -664,10 +587,11 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
         if (minDelay > maxDelay)
             continue;
 
-        maxDelay = juce::jmax (minDelay, maxDelay);   // final guard against float edge cases
+        maxDelay = juce::jmax (minDelay, maxDelay);
 
         const double delay = juce::jmin (maxDelay, minDelay + rng.nextDouble() * spray);
 
+        // グレインの組み立て
         Grain g;
         double start = static_cast<double> (headIdx) - delay;
         while (start < 0.0)
@@ -688,40 +612,26 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
         g.decayGain = 1.0f;
         g.decayMul  = selectedSlotIdx < 0 ? grainDecayMul : 1.0f;
 
-        // per-grain amplitude variation +/-1.5 dB
+        // 音量とパンの計算。±1.5 dB の揺らぎに Decay・Release・Freeze 補正を掛ける
         const float ampVar = juce::Decibels::decibelsToGain ((rng.nextFloat() * 2.0f - 1.0f) * 1.5f);
         float amp = ampBase * ampVar;
 
-        // Decay (material-age falloff, PLAN §3.11, direction 0710_3 §4): grains that
-        // read further-back (older) material are quieter. d<=0.0001 is exactly "no
-        // decay" - bit-for-bit identical to the pre-0710_3 behaviour (regression
-        // gate). Applied after level compensation and the +/-1.5 dB variation above,
-        // before the pan encode into ampL/ampR. tau is recomputed only when the decay
-        // parameter changes (see setParameter's pDecay case), so this is a single
-        // exp() per grain, not a pow()/exp() per sample.
         if (plainValue[pDecay] > 0.0001f)
         {
-            const float ageSec = static_cast<float> (delay / sr);   // how old the read material is
+            const float ageSec = static_cast<float> (delay / sr);
             amp *= std::exp (-ageSec / decayTau);
         }
 
-        // Release Held gain is accumulated monotonically per sample. Raising the
-        // knob can slow future decay but can never increase this value and resurrect
-        // an already-faded tail (direction 0730_1).
         if (selectedSlotIdx < 0 && captureHold.state() == CaptureHold::State::held)
             amp *= captureHold.gain();
 
-        // Freeze OFF fade-out amplitude (PLAN §3.7, direction 0712_1 §2): computed
-        // above at source-selection time (1.0 when the source isn't a fading slot).
         amp *= freezeFadeAmp;
 
-        // Preserve aggregate Freeze energy when live input re-enters the uniform
-        // source lottery. This adds no voices and therefore avoids the CPU increase
-        // of an independent Freeze scheduler (direction 0730_2).
+        // ライブが抽選に混ざることで Freeze の発火確率が下がる分を音量で補う
         if (selectedSlotIdx >= 0 && liveSourceAllowed && numActiveSlots > 0)
             amp *= std::sqrt (static_cast<float> (numActiveSlots + 1) / static_cast<float> (numActiveSlots));
 
-        const float pan = (rng.nextFloat() * 2.0f - 1.0f) * spread;   // -1..1
+        const float pan = (rng.nextFloat() * 2.0f - 1.0f) * spread;
         const float angle = (pan + 1.0f) * 0.5f * juce::MathConstants<float>::halfPi;
         g.ampL = std::cos (angle) * amp;
         g.ampR = std::sin (angle) * amp;
@@ -732,12 +642,11 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
     return lastMaintenanceLength;
 }
 
+// 1 ブロック分の音声を処理する。
+// 信号順: 入力 → キャプチャ保持・リング書込 → グレイン発火・合成 → Haze → Age → Feed → Panic → Mix → ソフトクリップ
 void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer& midi)
 {
-    // PLAN §0 rule 8, at the engine boundary rather than only in the wrapper:
-    // the test harnesses and a future multi-engine host call process() directly.
-    // Without it, the tails that decay after the input stops go denormal and
-    // cost several times more CPU.
+    // テストなどラッパーを通らない呼び出しでも非正規化数による負荷増を防ぐ
     juce::ScopedNoDenormals noDenormals;
     juce::ignoreUnused (midi);
 
@@ -749,11 +658,10 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
     if (numSamples <= 0 || numChannels <= 0)
         return;
 
+    // Panic の受付。Feed と DC ブロッカーは即座に消し、ウェットは 20 ms フェードする
     if (panicPending.exchange (false, std::memory_order_acquire))
     {
         panicFadeRemaining = panicFadeLength;
-        // Feed returns to silence immediately; the DC blocker memory is cleared so it
-        // cannot leak a click the next time feed is engaged (direction 0709_3 §3).
         feedReturn = 0.0f;
         feedPath.clearDcBlocker();
 
@@ -761,11 +669,7 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
         freezeMaintenanceCountdown.fill (-1);
     }
 
-    // split clear: at most 16384 samples (64 KB) per block, shared across ring ->
-    // slot0 -> slot1 -> slot2 in that order (PLAN §3.8 amendment, direction 0711_3).
-    // A stage's leftover clear budget rolls straight into the next stage within the
-    // same block, rather than each of the four buffers getting its own 16384/block
-    // allowance.
+    // Panic 後の分割クリア。1 ブロックあたり合計 16384 サンプルまでをリングと 3 スロットで順に消す
     if (clearStage != ClearStage::done && panicFadeRemaining == 0)
     {
         int budget = 16384;
@@ -777,7 +681,7 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
             else
                 freezeSlots.clearRange (static_cast<int> (clearStage) - static_cast<int> (ClearStage::slot0), clearCursor, n);
 
-            clearCursor = ring.wrap (clearCursor + n);   // all buffers share ring's length
+            clearCursor = ring.wrap (clearCursor + n);
             clearRemaining -= n;
             budget -= n;
 
@@ -790,35 +694,23 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
         }
     }
 
-    // Diffuser/Age coefficients are recomputed once per block, never per-sample
-    // (PLAN §3.5/§3.10, direction 0709_3 §2: no pow()/exp() in the audio inner loop).
+    // ブロック単位の係数更新
     diffuser.setHaze (plainValue[pHaze]);
     ageChain.setAge (plainValue[pAge]);
     feedPath.setAge (plainValue[pAge]);
 
-    // Freeze slots (PLAN §3.7, direction 0711_3): block-rate ON/OFF edge detection
-    // plus one 8192-sample copy chunk per slot per block. This runs even while a
-    // panic fade/clear is in progress; if the fade completes mid-block below,
-    // freezeSlots.deactivateAll() simply overrides whatever tickCopy() did earlier
-    // this same block (harmless one-block-late interaction, not a functional issue).
+    // Freeze スロットのブロック単位更新。ON/OFF エッジ検出、分割コピー、フェード進行
     for (int i = 0; i < FreezeSlots::numSlots; ++i)
     {
         const bool justTurnedOn = freezeSlots.setSlotOn (
             i, isFreezeOn (i), ring);
         freezeSlots.tickCopy (i, ring);
-        freezeSlots.tickFade (i, numSamples);   // fade-out timer (PLAN §3.7, direction 0712_1 §2)
+        freezeSlots.tickFade (i, numSamples);
 
-        // Direction 0730_3: arm the bounded maintenance layer on the ON edge. Its
-        // first fire happens in the first rendered sample below; OFF/fading must not
-        // continue creating maintenance grains.
         if (justTurnedOn)
             freezeMaintenanceCountdown[static_cast<size_t> (i)] = 0;
     }
 
-    // Release (PLAN §3.12): release == 0 keeps the pre-0711_1 write/audio behaviour,
-    // while envelope, last-loud marker, and Active/Expired latch remain tracked.
-    // Direction 0730_1 deliberately forbids a later knob raise from reviving a sound
-    // that already ended; only genuinely new input re-opens Expired.
     const bool releaseEnabled = plainValue[pRelease] > 0.0f;
 
     float* left  = io.getWritePointer (0);
@@ -826,31 +718,23 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
 
     for (int i = 0; i < numSamples; ++i)
     {
+        // 入力ゲインと非有限値の除去
         const float ageCurrent = ageSm.getNextValue();
         const float feedGainCurrent = feedGainSm.getNextValue();
         const float g = inputGainSm.getNextValue();
         const float gainedL = left[i] * g;
         const float gainedR = (right != nullptr ? right[i] : left[i]) * g;
-        // Keep non-finite input out of the capture/filter state as well as Dry.
         const float dryL = std::isfinite (gainedL) ? gainedL : 0.0f;
         const float dryR = std::isfinite (gainedR) ? gainedR : 0.0f;
         const float inputMono = 0.5f * (dryL + dryR);
 
-        // Release: 入力が止まったら、直前に鳴っていた音をリングに残す
+        // Release: 入力停止を検出して直前の音をリングに残す
         const auto holdEvent = captureHold.process (inputMono, ring.writeIndex(), releaseEnabled);
         if (holdEvent == CaptureHold::Event::enteredHeld)
         {
             ring.setWriteIndex (ring.wrap (captureHold.rewindIndex()));
 
-            // Kick-start (direction 0712_1 measurement): between
-            // the last pre-stop grain's Hann tail dying and the
-            // next scheduled grain reaching audible level there
-            // is a ~100 ms energy hole at low blur, independent
-            // of how fast the close is detected (measured as an
-            // identical -43 dBFS dip across detection-timing
-            // variants). Fire one sustained-density's worth of
-            // grains immediately so the hold takes over the
-            // sound without a gap.
+            // 保持開始直後の音の途切れを防ぐため、重なり数に応じたグレインを即座に発火する
             fireGrains (juce::jlimit (1, 8,
                 static_cast<int> (std::ceil (sched.sustainedDensity()))));
         }
@@ -860,9 +744,7 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
         }
         const bool writeAllowed = captureHold.state() != CaptureHold::State::held;
 
-        // capture: mono sum + one-sample-delayed feed return (PLAN §3.6, direction
-        // 0709_3 §3). Suppressed entirely while Held (PLAN §3.12 §2: the write head
-        // must not move so grains keep reading the last-captured material).
+        // リング書込。保持中は書き込みヘッドを動かさない
         if (writeAllowed)
         {
             const float writeVal = inputMono + feedReturn;
@@ -870,18 +752,14 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
             ring.write (writeVal);
         }
 
-        // Frozen snapshots run as chronological tape loops. Advance before scheduler
-        // fire so their head keeps sample-accurate pace with the live write head.
+        // Freeze の再生ヘッドとレベル更新。発火より先に進めてライブの書き込みヘッドと歩調を合わせる
         freezeSlots.advancePlaybackHeads();
 
         for (int slot = 0; slot < FreezeSlots::numSlots; ++slot)
             freezeLevelGainCurrent[static_cast<size_t> (slot)]
                 = freezeLevelSm[static_cast<size_t> (slot)].getNextValue();
 
-        // Bounded Freeze maintenance (direction 0730_3): a 250 ms grain every
-        // 125 ms gives two overlapping voices per ON slot, independent of live
-        // input and of the global Clock/source lottery. The fixed 32-voice pool
-        // remains the final overload guard.
+        // グレイン発火。Freeze 維持レイヤーと全体のスケジューラ
         if (panicFadeRemaining == 0 && clearStage == ClearStage::done)
         {
             for (int slot = 0; slot < FreezeSlots::numSlots; ++slot)
@@ -902,49 +780,39 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
                 }
             }
 
-            // Global scheduler remains unchanged and may still choose live or any
-            // selectable Freeze slot.
             const int fires = sched.tick (rng);
             if (fires > 0)
                 fireGrains (fires);
         }
 
-        // wow: shared sine LFO read-position offset (PLAN §3.5, direction 0709_3 §2)
+        // ワウとフラッターの読み出しオフセット
         const float wowOffset = static_cast<float> (ageCurrent * 0.008 * sr)
             * static_cast<float> (std::sin (wowPhase));
         wowPhase += wowPhaseInc;
         if (wowPhase >= juce::MathConstants<double>::twoPi)
             wowPhase -= juce::MathConstants<double>::twoPi;
 
-        // flutter: one-pole-smoothed uniform noise, layered on top of wow (PLAN §3.5,
-        // direction 0710_2 §3.2). Summed with wowOffset before renderAdd so the
-        // GrainEngine::renderAdd signature (single shared offset) is unchanged.
         const float flutterNoise = rng.nextFloat() * 2.0f - 1.0f;
         flutterState = flutterNoise + flutterCoeff * (flutterState - flutterNoise);
         const float flutterOffset = static_cast<float> (ageCurrent * 0.0006 * sr)
             * flutterState * flutterNorm;
 
+        // グレイン合成
         float wetL = 0.0f;
         float wetR = 0.0f;
         grains.renderAdd (wowOffset + flutterOffset,
                           freezeLevelGainCurrent.data(), wetL, wetR);
 
-        // NaN/Inf guard: silently drop all voices (PLAN §0 rule 11)
         if (! std::isfinite (wetL) || ! std::isfinite (wetR))
         {
             grains.killAll();
             wetL = wetR = 0.0f;
         }
 
-        // Haze diffuser: wet-bus smear, between grain synthesis and AgeChain
-        // (PLAN §3.10, direction 0709_2's revised signal order). Skips itself entirely
-        // (no buffer access) when haze == 0.
+        // ウェット処理: Haze → Age
         diffuser.processSample (wetL, wetR);
-
-        // Age chain: LPF -> saturation -> hiss (PLAN §3.5)
         ageChain.processSample (wetL, wetR, rng);
 
-        // Guard after stateful wet processing too, before the feedback return.
         if (! std::isfinite (wetL) || ! std::isfinite (wetR))
         {
             wetL = wetR = 0.0f;
@@ -955,17 +823,14 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
             feedPath.clearDcBlocker();
         }
 
-        // Feed path (PLAN §3.6): derived from the post-age wet, computed before the
-        // panic fade touches the audible signal below. Also forced to 0 while Held
-        // (PLAN §3.12 §2: "feedReturn = 0"), matching the fact that ring.write() above
-        // was skipped for this sample too.
+        // Feed の帰還信号。Panic 中と保持中は帰還を止める
         if (panicFadeRemaining > 0 || clearStage != ClearStage::done || ! writeAllowed)
             feedReturn = 0.0f;
         else
             feedReturn = feedPath.process (0.5f * (wetL + wetR),
                                            feedGainCurrent);
 
-        // panic: fade wet to zero over 20 ms, then kill grains and start the clear
+        // Panic のウェットフェード。終了時に全ボイスとエフェクトを消して分割クリアを始める
         if (panicFadeRemaining > 0)
         {
             const float fade = static_cast<float> (panicFadeRemaining) / static_cast<float> (panicFadeLength);
@@ -974,14 +839,10 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
             if (--panicFadeRemaining == 0)
             {
                 grains.killAll();
-                diffuser.reset();   // delay-line/LFO/cross-fb state cleared with AgeChain (PLAN §3.10,
-                                     // direction 0709_2's revision note: same timing as ageChain.reset())
-                ageChain.reset();   // LPF memory cleared once the fade completes (direction 0709_3 §2)
+                diffuser.reset();
+                ageChain.reset();
                 feedPath.reset();
 
-                // Freeze slots (PLAN §3.8 amendment, direction 0711_3): all slots stop
-                // being offered as grain sources right away; their buffer *content* is
-                // zeroed by the same split-clear cascade as the live ring, starting here.
                 freezeSlots.deactivateAll();
                 clearStage = ClearStage::ring;
                 clearRemaining = ring.length();
@@ -989,6 +850,7 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
             }
         }
 
+        // Dry/Wet ミックス、Mono Out、出力ゲインとソフトクリップ
         const float mix = mixSm.getNextValue();
         const float dryAmp = std::cos (mix * juce::MathConstants<float>::halfPi);
         const float wetAmp = std::sin (mix * juce::MathConstants<float>::halfPi);
