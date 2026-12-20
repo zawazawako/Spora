@@ -6,13 +6,8 @@
 
 namespace spora::ui
 {
-// Faint product decoration for Spora: scattered points and a few very soft
-// discs, drawn behind the panels. Stolon uses continuous curves for the same
-// job; Spora's motif is discrete, so the two products stay apart even in
-// grayscale (design spec sections 9 and 20).
-//
-// Not a Component and not interactive. Positions are resolved from a fixed seed
-// when the window size changes, never in paint(), and nothing here animates.
+// Spora の背景装飾。パネル背後に淡い点群と柔らかな円を描く。
+// リサイズ時に固定シードで座標を確定し、paint() では描画だけを行う
 class SporaDecoration
 {
 public:
@@ -28,8 +23,6 @@ private:
         float alpha;
     };
 
-    // Three scatters of small points plus a handful of large soft discs that
-    // run off the edges of the window.
     static constexpr int dotCount = 46;
     static constexpr int discCount = 6;
 

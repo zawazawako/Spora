@@ -6,23 +6,22 @@ namespace
 {
     struct Scatter
     {
-        float centreX, centreY;   // 0..1 of the window
+        float centreX, centreY;   // ウィンドウ幅・高さに対する 0..1 の割合
         float spreadX, spreadY;
         float minRadius, maxRadius;
         int count;
     };
 
-    // Corners and edges only: the decoration must never sit behind a value or a
-    // small label (design spec section 9).
+    // 数値やラベルの背後に重ならないよう、四隅と端だけに配置する
     constexpr Scatter scatters[] = {
-        { 0.90f, 0.055f, 0.150f, 0.075f, 1.2f, 4.6f, 18 },  // above the header, right
-        { 0.055f, 0.905f, 0.130f, 0.100f, 1.2f, 5.2f, 14 }, // bottom left corner
-        { 0.985f, 0.660f, 0.070f, 0.180f, 1.0f, 3.4f, 14 }  // trailing off the right edge
+        { 0.90f, 0.055f, 0.150f, 0.075f, 1.2f, 4.6f, 18 },  // ヘッダー右上
+        { 0.055f, 0.905f, 0.130f, 0.100f, 1.2f, 5.2f, 14 }, // 左下隅
+        { 0.985f, 0.660f, 0.070f, 0.180f, 1.0f, 3.4f, 14 }  // 右端
     };
 
     struct Disc
     {
-        float x, y, radius, alpha;   // radius as a fraction of the window width
+        float x, y, radius, alpha;   // radius はウィンドウ幅に対する割合
     };
 
     constexpr Disc discPattern[] = {
@@ -35,6 +34,7 @@ namespace
     };
 }
 
+// 固定シードからウィンドウサイズに応じた点群と円の座標を計算する
 void SporaDecoration::rebuild (juce::Rectangle<float> bounds)
 {
     built = false;
@@ -45,8 +45,6 @@ void SporaDecoration::rebuild (juce::Rectangle<float> bounds)
     if (w < 10.0f || h < 10.0f)
         return;
 
-    // One fixed seed, resolved once per size: the same window always produces
-    // the same scatter, so captures and screenshots are repeatable.
     juce::Random random (0x59B0A5);
     size_t index = 0;
 
@@ -63,7 +61,7 @@ void SporaDecoration::rebuild (juce::Rectangle<float> bounds)
                 bounds.getY() + (scatter.centreY + offsetY * scatter.spreadY) * h
             };
 
-            // Points thin out as they travel away from the cluster centre.
+            // 群れの中心から離れるほど薄くする
             const auto distance = juce::jmin (1.0f, std::sqrt (offsetX * offsetX + offsetY * offsetY));
 
             dots[index] = { juce::Rectangle<float> { radius * 2.0f, radius * 2.0f }.withCentre (centre),
@@ -83,6 +81,7 @@ void SporaDecoration::rebuild (juce::Rectangle<float> bounds)
     built = true;
 }
 
+// 計算済みの円と点群を背景へ描画する
 void SporaDecoration::paint (juce::Graphics& g) const
 {
     if (! built)

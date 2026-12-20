@@ -4,10 +4,7 @@
 
 namespace spora::ui
 {
-// A Freeze toggle with a small accent dot while it is holding, so an active
-// layer is identifiable across a stage rather than only by the soft fill
-// (design spec sections 15 and 23). The dot is product state feedback, so it
-// lives here instead of in the shared LookAndFeel, and it never animates.
+// ON 状態のときに左端へアクセントの丸印を描く Freeze 専用トグルボタン
 class SporaFreezeButton final : public juce::TextButton
 {
 public:

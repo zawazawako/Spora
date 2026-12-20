@@ -4,11 +4,7 @@
 
 namespace spora::ui
 {
-// Caption, a short horizontal bar and its editable readout, stacked vertically
-// and bound to an APVTS parameter. electronica::ParameterSlider lays the same
-// three parts out in a row, which does not fit the narrow Freeze columns in
-// Advanced mode; the parts themselves are the shared ones, so the two read as
-// the same control in different orientations.
+// キャプション、水平フェーダー、数値入力欄を縦に積んだ Freeze レベル用コントロール
 class SporaFader final : public juce::Component
 {
 public:

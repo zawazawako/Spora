@@ -7,15 +7,13 @@ namespace spora::ui
 {
 namespace
 {
-    // Easy gets the full-size nodes; Advanced hands the component a much
-    // shorter, narrower column, so the nodes shrink to fit rather than being
-    // clipped or overlapping. Both pages keep the same arrangement and the same
-    // one-click behaviour.
+    // Easy と Advanced で同じ配置を保ちつつ、領域に収まるようノード径をこの範囲で縮める
     constexpr float maxNodeDiameter = 38.0f;
     constexpr float minNodeDiameter = 22.0f;
     constexpr float rowGap = 8.0f;
 }
 
+// APVTS の Choice 項目からノード一覧を作り、半音数の昇順に並べる
 PitchIntervalSelector::PitchIntervalSelector (juce::AudioProcessorValueTreeState& state,
                                               const juce::String& parameterId,
                                               const juce::String& caption)
@@ -34,7 +32,7 @@ PitchIntervalSelector::PitchIntervalSelector (juce::AudioProcessorValueTreeState
         for (int i = 0; i < labels.size(); ++i)
             nodes.push_back ({ labels[i], i, labels[i].getIntValue(), {} });
 
-        // Screen order follows pitch, not the parameter's own order.
+        // パラメータ定義の順ではなく音程の昇順で画面に並べる
         std::sort (nodes.begin(), nodes.end(),
                    [] (const Node& a, const Node& b) { return a.semitones < b.semitones; });
     }
@@ -42,6 +40,7 @@ PitchIntervalSelector::PitchIntervalSelector (juce::AudioProcessorValueTreeState
     selected = currentChoiceIndex();
 }
 
+// APVTS から現在の選択インデックスを読み取る
 int PitchIntervalSelector::currentChoiceIndex() const
 {
     if (auto* raw = apvts.getRawParameterValue (parameter))
@@ -50,6 +49,7 @@ int PitchIntervalSelector::currentChoiceIndex() const
     return -1;
 }
 
+// 選択状態が変わっていれば再描画する
 void PitchIntervalSelector::refresh()
 {
     const auto index = currentChoiceIndex();
@@ -61,6 +61,7 @@ void PitchIntervalSelector::refresh()
     repaint();
 }
 
+// 領域サイズからノード径を決め、5 ノードを 2 段の千鳥配置に並べる
 void PitchIntervalSelector::resized()
 {
     auto area = getLocalBounds();
@@ -69,8 +70,6 @@ void PitchIntervalSelector::resized()
     if (nodes.empty())
         return;
 
-    // Bounded by the height of two rows and by three nodes across, so a narrow
-    // or short column scales the whole arrangement instead of breaking it.
     const auto rowCount = nodes.size() == 5 ? 2.0f : 1.0f;
     const auto byHeight = (static_cast<float> (area.getHeight()) - rowGap * (rowCount - 1.0f)) / rowCount;
     const auto byWidth = static_cast<float> (area.getWidth()) / 3.0f - 4.0f;
@@ -79,15 +78,11 @@ void PitchIntervalSelector::resized()
 
     nodeFontHeight = juce::jlimit (10.0f, 13.5f, diameter * 0.36f);
 
-    // The block is centred in whatever room it was given, so the caption, the
-    // nodes and a neighbouring knob stay visually balanced on both pages.
     area = area.withSizeKeepingCentre (
         area.getWidth(),
         juce::roundToInt (diameter * rowCount + rowGap * (rowCount - 1.0f)));
 
-    // Five points fall into the staggered arrangement the design asks for: the
-    // extremes and the centre above, the two intermediates below. Any other
-    // count degrades to a single row rather than guessing.
+    // 5 択なら上段 3 個・下段 2 個の千鳥配置にし、それ以外の個数は 1 行に並べる
     if (nodes.size() == 5)
     {
         auto upper = area.removeFromTop (juce::roundToInt (diameter));
@@ -122,6 +117,7 @@ void PitchIntervalSelector::resized()
             { static_cast<float> (area.getX()) + step * (static_cast<float> (i) + 0.5f), static_cast<float> (area.getCentreY()) });
 }
 
+// 選択・ホバー状態に応じて各ノードの円とラベルを描画する
 void PitchIntervalSelector::paint (juce::Graphics& g)
 {
     const auto& c = electronica::palette();
@@ -158,6 +154,7 @@ void PitchIntervalSelector::paint (juce::Graphics& g)
     }
 }
 
+// 指定座標を含むノードの添字を返す。該当なしは -1
 int PitchIntervalSelector::nodeAt (juce::Point<float> position) const
 {
     for (size_t i = 0; i < nodes.size(); ++i)
@@ -167,6 +164,7 @@ int PitchIntervalSelector::nodeAt (juce::Point<float> position) const
     return -1;
 }
 
+// クリックされたノードの選択をホストへ通知する
 void PitchIntervalSelector::mouseDown (const juce::MouseEvent& event)
 {
     const auto index = nodeAt (event.position);
@@ -197,6 +195,7 @@ void PitchIntervalSelector::mouseExit (const juce::MouseEvent&)
     setHovered (-1);
 }
 
+// ホバー中のノードを更新する
 void PitchIntervalSelector::setHovered (int index)
 {
     if (index == hovered)

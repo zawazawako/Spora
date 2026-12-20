@@ -3,7 +3,7 @@
 namespace spora::ui
 {
 const std::array<SporaGlyph::Particle, SporaGlyph::particleCount> SporaGlyph::pattern { {
-    { 0.175f, 0.50f, 0.290f, 0.95f },  // the grain the others come from
+    { 0.175f, 0.50f, 0.290f, 0.95f },  // 起点となる粒
     { 0.400f, 0.25f, 0.130f, 0.72f },
     { 0.455f, 0.72f, 0.100f, 0.62f },
     { 0.585f, 0.44f, 0.105f, 0.52f },
@@ -14,6 +14,7 @@ const std::array<SporaGlyph::Particle, SporaGlyph::particleCount> SporaGlyph::pa
     { 0.97f, 0.73f, 0.035f, 0.18f }
 } };
 
+// 現在の領域に合わせて各粒の描画矩形を計算する
 void SporaGlyph::resized()
 {
     const auto bounds = getLocalBounds().toFloat();
@@ -29,6 +30,7 @@ void SporaGlyph::resized()
     }
 }
 
+// 計算済みの粒群をアクセントカラーで描画する
 void SporaGlyph::paint (juce::Graphics& g)
 {
     const auto accent = electronica::palette().accent;

@@ -4,23 +4,17 @@
 
 namespace spora::ui
 {
-// Spora-specific geometry. Everything resized() positions derives from these,
-// so the window can be retuned in one place instead of across the editor
-// (ui_ref/SPORA_UI_DESIGN_SPEC.md section 21). Spacing, radii and the generic
-// control heights come from electronica::Metrics.
+// Spora 固有のレイアウト寸法。共通の余白や高さは electronica::Metrics を使う
 struct SporaLayout
 {
-    // Unchanged from the previous editor: this pass restyles, it does not
-    // resize (direction 0908_1).
     static constexpr int windowWidth  = 920;
     static constexpr int windowHeight = 650;
 
-    // Vertical bands, top to bottom. The middle band takes what is left.
+    // 上段・下段の高さ。中段は残りの高さをすべて使う
     static constexpr int headerHeight = 130;
     static constexpr int bottomHeight = 172;
 
-    // Header: identity, the two gain rows, the source/mono column, PANIC, then
-    // a full-width row for the page switch and the preset controls.
+    // ヘッダー内の各列幅と間隔
     static constexpr int identityWidth    = 196;
     static constexpr int gainColumnWidth  = 300;
     static constexpr int sourceColumnWidth = 188;
@@ -35,18 +29,15 @@ struct SporaLayout
     static constexpr int presetActionWidth   = 56;
     static constexpr int presetStatusWidth   = 112;
 
-    // Easy: three macro knobs and the Pitch + Chance group.
+    // Easy ページの寸法
     static constexpr int easyPitchWidth  = 320;
     static constexpr int easyKnobInset   = 0;
     static constexpr int easyKnobUnitHeight = 206;
     static constexpr int easyIntervalWidth = 148;
-    static constexpr int easySelectorHeight = 118;  // caption + two node rows
+    static constexpr int easySelectorHeight = 118;  // キャプション + ノード 2 段
     static constexpr int footnoteHeight  = 15;
 
-    // Advanced: Time and Pitch share the upper row, Texture holds the lower one.
-    // Two rows of knobs plus their section titles is what 288px of middle band
-    // allows once panel padding is taken out, so Advanced does not nest its
-    // groups inside an outer Grain panel the way Easy does.
+    // Advanced ページの寸法。上段に Time と Pitch、下段に Texture を並べる
     static constexpr int advancedRowHeight   = 138;
     static constexpr int advancedTimeWidth   = 550;
     static constexpr int advancedKnobInset   = 0;
@@ -54,14 +45,14 @@ struct SporaLayout
     static constexpr int advancedDivWidth    = 92;
     static constexpr int advancedIntervalWidth = 132;
 
-    // Bottom band columns.
+    // 下段の列幅と Freeze ボタン寸法
     static constexpr int freezeWidth = 396;
     static constexpr int blendWidth  = 214;
     static constexpr int levelWidth  = 250;
     static constexpr int freezeButtonHeight = 32;
     static constexpr int easyFreezeButtonWidth = 152;
 
-    // Reserved for the product glyph and particle decoration (direction 0908_2).
+    // 製品マークの寸法
     static constexpr int glyphWidth  = 48;
     static constexpr int glyphHeight = 30;
 };

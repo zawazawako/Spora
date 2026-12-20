@@ -6,10 +6,7 @@
 
 namespace spora::ui
 {
-// Product mark for Spora: one grain breaking into smaller ones that scatter to
-// the right - granular processing, not a waveform icon (design spec section 8).
-// Where Stolon's mark is continuous lines, this one is discrete points, and the
-// contrast survives in grayscale. Fixed geometry, resolved only on resize.
+// 製品ロゴ横のマーク。1 つの粒が右へ小さく拡散するグラニュラーのモチーフを描く
 class SporaGlyph final : public juce::Component
 {
 public:
@@ -21,16 +18,15 @@ public:
 private:
     struct Particle
     {
-        float x;       // 0..1 across the glyph
-        float y;       // 0..1 down the glyph
-        float radius;  // fraction of the glyph height
+        float x;       // 横方向の 0..1 位置
+        float y;       // 縦方向の 0..1 位置
+        float radius;  // 高さに対する半径の割合
         float alpha;
     };
 
     static constexpr int particleCount = 9;
 
-    // The source grain sits left and opaque; every later particle is smaller and
-    // fainter, so the eye reads a direction of travel rather than a pattern.
+    // 左端の大きい粒から右へ行くほど小さく薄く配置する
     static const std::array<Particle, particleCount> pattern;
 
     std::array<juce::Rectangle<float>, particleCount> resolved;

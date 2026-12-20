@@ -4,10 +4,7 @@
 
 namespace spora::ui
 {
-// Spora's identity inside the shared Electronica design system: a warm pale-gray
-// ground and a muted moss accent, where Stolon is cool blue-gray and teal
-// (ui_ref/SPORA_UI_DESIGN_SPEC.md section 4). The accent must read as "gray
-// containing green", never as a bright yellow-green.
+// Spora 固有のカラーパレット。暖色寄りの淡いグレーと落ち着いたモスグリーンをアクセントに使う
 inline electronica::Palette sporaPalette()
 {
     electronica::Palette p;
@@ -29,7 +26,7 @@ inline electronica::Palette sporaPalette()
     p.knobBody      = juce::Colour (0xffeeede8);
     p.valueBox      = juce::Colour (0xffeae9e1);
 
-    // Spora has no keyboard display; the fields exist for the shared struct.
+    // 鍵盤表示は持たないが、共通パレット構造体の項目として定義する
     p.keyWhite      = juce::Colour (0xffefeee8);
     p.keyBlack      = juce::Colour (0xff3c4038);
 
@@ -39,9 +36,7 @@ inline electronica::Palette sporaPalette()
     return p;
 }
 
-// Idempotent. Must run before any LookAndFeel or shared component is built:
-// both read palette() in their constructors. Called from createEditor() and
-// from the standalone app's initialise().
+// LookAndFeel や共有コンポーネントの生成前に呼び、Spora のパレットを有効にする
 inline void installSporaPalette() { electronica::setPalette (sporaPalette()); }
 
 } // namespace spora::ui
