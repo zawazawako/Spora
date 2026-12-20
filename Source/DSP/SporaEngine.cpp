@@ -595,7 +595,7 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
         // reads straight through the still-write head into the near-silent tail
         // recorded right as Held was entered, which is what caused the "pulsing"
         // complaint). Freeze playback heads advance at 1/sample (direction 0730_1).
-        const double headVel = (selectedSlotIdx < 0 && sourceBuf == &ring
+        const double headVel = (selectedSlotIdx < 0
                                 && captureHold.state() == CaptureHold::State::held) ? 0.0 : 1.0;
         const double len = selectedSlotIdx >= 0
             ? (double) freezeSlots.loopLengthSamplesTotal()
