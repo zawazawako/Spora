@@ -106,13 +106,7 @@ void AgeChain::processSample (float& l, float& r, juce::Random& rng) noexcept
 
     // Age が 0 になって平滑化も終わったら、状態を消して素通しにする
     if (wetMixSm.getTargetValue() <= 0.0f && ! wetMixSm.isSmoothing())
-    {
-        lpfStateL = lpfStateR = 0.0f;
-        env = 0.0f;
-        srrPhase = 0.0f;
-        srrHoldL = srrHoldR = 0.0f;
-        bypass = true;
-    }
+        reset();
 }
 
 // Age から係数の目標を求める。カットオフは 20 kHz から 2.8 kHz まで対数で下げる
