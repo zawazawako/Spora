@@ -1,48 +1,41 @@
 #include "CaptureHold.h"
 
+#include <cmath>
+
 namespace spora
 {
 
-// Release (PLAN §3.12, direction 0711_1 §2, adaptive-threshold amendment
-// 2026-07-11): fixed absolute open/close thresholds could not close on a raised
-// noise floor and could not open on a quiet performance peak (diagnosed against
-// real-world input). closeThr/openThr are now derived per-sample from a recent-peak
-// follower (capturePeak) and a slow noise-floor follower (captureFloor); these
-// constants are the multipliers/clamp bounds that combine them - see process().
-static constexpr float kCaptureFloorMult  = 3.16f;    // close = floor + 10 dB
-static constexpr float kCapturePeakMult   = 0.02f;    // close = peak - 34 dB
-static constexpr float kCaptureHystMult   = 3.16f;    // open = close + 10 dB
-static constexpr float kCaptureThreshMin  = 0.0001259f; // -78 dBFS floor clamp
-static constexpr float kCaptureThreshMaxAbs      = 0.05f;   // -26 dBFS absolute ceiling
-static constexpr float kCaptureThreshMaxPeakMult = 0.25f;   // or peak - 12 dB, whichever is smaller
+// 閉じるしきい値と開くしきい値は、最近のピークとノイズフロアから 1 サンプルごとに求める。
+// 固定のしきい値では、ノイズフロアが高い入力で閉じず、静かな演奏で開かなかった。
+// 次の定数は、ピークとフロアを組み合わせるときの倍率と上下限
+static constexpr float kCaptureFloorMult  = 3.16f;    // 閉じる: フロア + 10 dB
+static constexpr float kCapturePeakMult   = 0.02f;    // 閉じる: ピーク - 34 dB
+static constexpr float kCaptureHystMult   = 3.16f;    // 開く: 閉じるしきい値 + 10 dB
+static constexpr float kCaptureThreshMin  = 0.0001259f; // 下限 -78 dBFS
+static constexpr float kCaptureThreshMaxAbs      = 0.05f;   // 上限 -26 dBFS
+static constexpr float kCaptureThreshMaxPeakMult = 0.25f;   // 上限 ピーク - 12 dB。-26 dBFS と小さいほうを使う
 
 // 係数と、今の Release での保持時間を求める
 void CaptureHold::prepare (double sampleRate) noexcept
 {
     sr = sampleRate;
 
-    // Release: capture-hold envelope/state machine (PLAN §3.12, direction 0711_1).
-    envAttackCoeff  = (float) (1.0 - std::exp (-1.0 / (0.002 * sr)));   // 2 ms attack
-    // Detection must beat the grain bridge (direction 0712_1 measurement): grains
-    // fired at the moment the input stops keep sounding for ~L (~130 ms at low blur),
-    // so Held must engage inside that window or a one-shot dip appears between "input
-    // gone" and "hold resumed" (measured -43 dBFS for one 100 ms window with the old
-    // 50 ms release + 120 ms confirm). 30 ms + 50 ms lands the rewind at ~80-90 ms.
-    envReleaseCoeff = (float) (1.0 - std::exp (-1.0 / (0.030 * sr)));   // 30 ms release
-    closeStreakSamples = (int) (0.050 * sr);                            // 50 ms close-confirm
-    rewindSamples      = (int) (0.030 * sr);                            // 30 ms rewind margin
+    // 入力が止まってからの検出を、グレインが鳴り終わるより速くする。
+    // 止まった瞬間に出たグレインは、Blur が小さいときで約 130 ms 鳴る。それより遅く保持に入ると、
+    // 一瞬音が途切れる。リリース 30 ms と確認 50 ms で、書き込み位置を戻すのが約 80〜90 ms 後になる
+    envAttackCoeff  = static_cast<float> (1.0 - std::exp (-1.0 / (0.002 * sr)));   // 2 ms
+    envReleaseCoeff = static_cast<float> (1.0 - std::exp (-1.0 / (0.030 * sr)));   // 30 ms
+    closeStreakSamples = static_cast<int> (0.050 * sr);                            // 50 ms
+    rewindSamples      = static_cast<int> (0.030 * sr);                            // 30 ms
 
-    // Adaptive open/close thresholds (2026-07-11 amendment): peak decays over 3 s;
-    // the noise floor tracks down fast (50 ms) and up very slowly (10 s), so a
-    // transient cannot drag the floor - and hence the close threshold - upward.
-    peakDecayCoeff = (float) std::exp (-1.0 / (3.0 * sr));
-    floorFastCoeff = (float) (1.0 - std::exp (-1.0 / (0.050 * sr)));
-    // Rise time constant 2 s (was 10 s): the gate should adapt to a new noise floor
-    // within a couple of seconds of exposure. Closing mid-performance is prevented
-    // by the peak-relative upper bound on closeThr, not by making this slow.
-    floorSlowCoeff = (float) (1.0 - std::exp (-1.0 / (2.0 * sr)));
+    // ピークは 3 秒で減衰する。フロアは下がるときは 50 ms で速く、上がるときは 2 秒で遅く追う。
+    // 遅く上げるのは、一瞬の大きな音でフロアが上がらないようにするため。
+    // 演奏の途中で閉じないようにするのは、ピークからの上限の役目
+    peakDecayCoeff = static_cast<float> (std::exp (-1.0 / (3.0 * sr)));
+    floorFastCoeff = static_cast<float> (1.0 - std::exp (-1.0 / (0.050 * sr)));
+    floorSlowCoeff = static_cast<float> (1.0 - std::exp (-1.0 / (2.0 * sr)));
 
-    lastLoudAgeGateSamples = (juce::int64) (4.0 * sr);
+    lastLoudAgeGateSamples = static_cast<juce::int64> (4.0 * sr);
 
     // 保持時間はサンプル数で持つので、サンプルレートが変わったら求め直す。
     // ホストは同じ Release を渡し続けるので、setRelease() では求め直されない
@@ -65,9 +58,7 @@ void CaptureHold::reset (int ringWriteIndex) noexcept
     lastLoudAge = static_cast<juce::int64> (10.0 * sr);
 }
 
-// Release (PLAN §3.12, direction 0711_1 §1): hold time = 0.25 * 240^r seconds,
-// r >= 0.99 means infinite hold. Recomputed only when the parameter actually
-// changes (mirrors the pDecay case above: std::pow must not run every block).
+// Release が変わったときだけ、保持時間を求め直す。std::pow を毎ブロック呼ばないため
 void CaptureHold::setRelease (float release) noexcept
 {
     if (release != lastReleaseForHold)
@@ -77,72 +68,55 @@ void CaptureHold::setRelease (float release) noexcept
     }
 }
 
-// lastReleaseForHold と sr から、保持時間と減衰の係数を求める
+// lastReleaseForHold と sr から、保持時間と減衰の係数を求める。
+// 保持時間は 0.25 × 240^Release 秒。Release が 0.99 以上なら無限に保持する
 void CaptureHold::computeHoldTime() noexcept
 {
     holdInfinite = lastReleaseForHold >= 0.99f;
     holdTimeSamples = holdInfinite
-        ? (juce::int64) 0
-        : (juce::int64) (0.25 * std::pow (240.0, (double) lastReleaseForHold) * sr);
+        ? static_cast<juce::int64> (0)
+        : static_cast<juce::int64> (0.25 * std::pow (240.0, static_cast<double> (lastReleaseForHold)) * sr);
     holdDecayMul = holdInfinite
         ? 1.0f
-        : std::exp (-6.907755f / (float) juce::jmax ((juce::int64) 1,
-                                                     holdTimeSamples));
+        : std::exp (-6.907755f / static_cast<float> (juce::jmax (static_cast<juce::int64> (1),
+                                                                 holdTimeSamples)));
 }
 
-// 1 サンプル分の判定。保持に入ったときと期限が切れたときに、それを返す
+// 1 サンプル分の判定。保持に入ったときと期限が切れたときに、それを返す。
+//
+// 見るのは Feed を足す前の入力。Feed の音で保持が続かないようにするため。
+// 保持に入るとき、エンジンは書き込み位置を 1 回だけ戻し、消えかけた音ではなく鳴っていた音を残す。
+// 保持中はリングに書かない。期限が切れたら書き込みを再開し、無音が入って音が自然に消える
 CaptureHold::Event CaptureHold::process (float inputMono, int ringWriteIndex, bool releaseEnabled) noexcept
 {
-    // Release: capture-hold envelope + state machine (PLAN §3.12, direction
-    // 0711_1 §2/§3). Tracks the pre-feed input (so feed-driven signal cannot hold
-    // the gate open indefinitely). Active->Held rewinds the write head once so the
-    // held material is the sounding tail, not the decayed-to-silence one; Held
-    // suppresses ring writes entirely (the head must not move); Expired resumes
-    // writing (silence flows in and the cloud dies out naturally, matching
-    // pre-0711_1 behaviour).
-    // Envelope + last-loud marker are tracked regardless of the release value
-    // (diagnosis 2026-07-11): they must already be correct at the moment the user
-    // *raises* the knob. Last-loud marking uses the instantaneous |input|, not the
-    // envelope: the 50 ms release makes captureEnv linger ~160 ms past the real
-    // end of the material, so an envelope-based marker (plus the +30 ms rewind
-    // margin) parks the held head inside silence and low-blur grains (reading
-    // only ~100 ms behind the head) never reach the material at all. The envelope
-    // drives the open/close state transitions only.
+    // エンベロープと、最後に大きな音があった位置は、Release が 0 でも追う。
+    // つまみを上げた瞬間に、正しい値になっている必要があるため
     const float absIn = std::abs (inputMono);
     const float envCoeff = absIn > captureEnv ? envAttackCoeff : envReleaseCoeff;
     captureEnv += envCoeff * (absIn - captureEnv);
 
-    // Signal-adaptive open/close thresholds (2026-07-11 amendment, PLAN §3.12):
-    // fixed absolute thresholds could not close on a raised noise floor and could
-    // not open on a quiet performance peak. Tracked unconditionally, same cadence
-    // as captureEnv above, entirely per-sample multiplies/compares (no pow/exp).
+    // しきい値のためのピークとフロア。これも Release によらず追う
     capturePeak = juce::jmax (absIn, capturePeak * peakDecayCoeff);
-    // The floor follower must feed on the *envelope*, not |x|: any oscillating
-    // signal passes near zero every cycle, so a min-tracker on |x| gets dragged
-    // to ~0 and the floor term never contributes (measured: -42 dBFS noise still
-    // failed to close). captureEnv's 50 ms release never dips between cycles, so
-    // it represents the sustained level the floor should adapt to.
+    // フロアは |x| ではなくエンベロープから追う。振動する信号は毎周期 0 の近くを通るので、
+    // |x| の最小を追うとフロアがほぼ 0 になり、効かなくなる
     const float floorCoeff = captureEnv < captureFloor ? floorFastCoeff : floorSlowCoeff;
     captureFloor += floorCoeff * (captureEnv - captureFloor);
 
-    // closeThr = max(floor + 10 dB, peak - 34 dB), clamped to [-78 dBFS, min(-26
-    // dBFS, peak - 12 dB)] so the gate cannot close mid-performance. The upper
-    // clamp is applied first; the final max() with kCaptureThreshMin is applied
-    // last so it always wins even when peak - 12 dB is still below -78 dBFS
-    // (nothing has been played yet).
+    // 閉じるしきい値 = max (フロア + 10 dB, ピーク - 34 dB)。
+    // 演奏の途中で閉じないよう、上限 min (-26 dBFS, ピーク - 12 dB) で抑える。
+    // 下限 -78 dBFS は最後にかけるので、まだ何も弾いていないときも下限が勝つ
     float closeThr = juce::jmax (captureFloor * kCaptureFloorMult, capturePeak * kCapturePeakMult);
     const float closeThrUpperBound = juce::jmin (kCaptureThreshMaxAbs, capturePeak * kCaptureThreshMaxPeakMult);
     closeThr = juce::jmin (closeThr, closeThrUpperBound);
     closeThr = juce::jmax (closeThr, kCaptureThreshMin);
-    const float openThr = closeThr * kCaptureHystMult;   // +10 dB hysteresis
+    const float openThr = closeThr * kCaptureHystMult;
 
+    // 最後に大きな音があった位置と、そこからの経過は、エンベロープではなく |x| で決める。
+    // エンベロープはリリースの分だけ音の終わりより遅れる。それで位置を決めると、
+    // 戻した書き込み位置が無音の中になり、Blur が小さいグレインは音まで届かない
     if (absIn > openThr && (captureState == State::active || ! releaseEnabled))
         lastLoudIdx = ringWriteIndex;
 
-    // Revival gate input (PLAN §3.12 amendment, direction 0712_1 §3): tracked
-    // unconditionally, same cadence/condition-free as lastLoudIdx's marker is
-    // meant to be current at the moment the user raises Release. Instantaneous
-    // |input|, not the envelope, for the same reason lastLoudIdx above uses it.
     if (absIn > openThr)
         lastLoudAge = 0;
     else
@@ -154,18 +128,13 @@ CaptureHold::Event CaptureHold::process (float inputMono, int ringWriteIndex, bo
         switch (captureState)
         {
             case State::active:
-
                 if (captureEnv < closeThr)
                 {
                     if (++closeStreak >= closeStreakSamples)
                     {
-                        // Revival gate (PLAN §3.12 amendment, direction 0712_1
-                        // §3): only actually enter Held if the last loud sample
-                        // was recent (<= 4 s). This is what stops "raise Release
-                        // after minutes of silence" from rewinding to stale
-                        // material - if the gate fails, do nothing (stay Active,
-                        // keep writing) rather than get stuck retrying every
-                        // sample; closeStreak resets either way.
+                        // 最後に大きな音があってから 4 秒以内のときだけ、保持に入る。
+                        // 長い無音のあとで Release を上げても、古い音には戻らない。
+                        // 入らないときは書き込みを続け、毎サンプル試し直さないよう closeStreak を戻す
                         if (lastLoudAge <= lastLoudAgeGateSamples)
                         {
                             captureState = State::held;
@@ -209,9 +178,8 @@ CaptureHold::Event CaptureHold::process (float inputMono, int ringWriteIndex, bo
     }
     else
     {
-        // Release off writes normally, but the latch still follows genuinely new
-        // input. Raising the knob during silence therefore cannot revive an old
-        // tail; only a new input crossing opens it again (direction 0730_1).
+        // Release が 0 のときはふつうに書き込むが、状態は新しい入力に合わせて動かす。
+        // 無音の間につまみを上げても古い音は戻らず、新しい入力が来たときだけ開く
         if (captureEnv > openThr)
         {
             captureState = State::active;
