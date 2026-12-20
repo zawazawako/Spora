@@ -10,50 +10,10 @@
 #include "HazeDiffuser.h"
 #include "FeedPath.h"
 #include "FreezeSlots.h"
+#include "SporaParams.h"
 
 namespace spora
 {
-
-//==============================================================================
-// Parameter descriptors (PLAN §1 / §2.0). IDs are frozen: never change or remove.
-struct ParamDesc
-{
-    enum class Type { Float, Choice, Bool };
-
-    const char* id;          // identical to the APVTS parameter ID
-    const char* name;
-    Type type;
-    float min = 0.0f, max = 1.0f, def = 0.0f;      // Float
-    const char* const* choices = nullptr;          // Choice
-    int numChoices = 0, defaultIndex = 0;          // Choice
-    bool defaultOn = false;                        // Bool
-};
-
-// Existing values must never change (state compatibility). Append new params only.
-enum ParamIndex
-{
-    pClock = 0, pBlur, pAge, pFeed, pSpread, pMix, pPitch,
-    pFreeze1, pFreeze2, pFreeze3, pMonoOut, pInputGain, pOutputGain,
-    pHaze,
-    // `pitchMode` (direction 0710_1) occupied this slot; it is removed and replaced
-    // by `chance` here (direction 0710_2 §1). Both are unreleased dev-only IDs, so
-    // this reuse of the last enum slot carries no host-compatibility cost (PLAN §1
-    // pre-release amendment note).
-    pChance,
-    // Clock BPM sync + clock randomize + Decay (direction 0710_3 §1). Appended at the
-    // end of the enum; all values above are unchanged (PLAN §1: append only).
-    pClockSync, pSyncDiv, pBpm, pClockRand, pDecay,
-    // Release - input-stop capture hold (PLAN §3.12, direction 0711_1 §1). Appended
-    // at the very end; all values above are unchanged (PLAN §1: append only).
-    pRelease,
-    // Per-slot Freeze levels (direction 0730_4). Appended only: all prior indices
-    // and parameter IDs remain unchanged.
-    pFreeze1Level, pFreeze2Level, pFreeze3Level,
-    // Input bus source (direction 0730_7). Appended only. The default preserves
-    // the existing stereo input path.
-    pInputSource,
-    numParams
-};
 
 //==============================================================================
 // DSP core. Depends only on juce_core / juce_audio_basics (PLAN §2.0).
