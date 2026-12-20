@@ -1,5 +1,35 @@
 # Spora TESTLOG
 
+## Unreleased (after 0.1.0) Release hold time after a sample-rate change: fixed
+
+Date: 2026-12-20
+
+Branch `fix/release-hold-after-rate-change`, cut from `main` after the file
+structure refactor.
+
+Cause: the hold time is kept in samples and was worked out only when the
+Release value changed. The processor passes the same value every block, so
+after `prepare()` at a new rate it was never worked out again. Moving 48 kHz to
+96 kHz with Release 0.3 gave a 0.65 s hold instead of 1.29 s.
+
+Change: `CaptureHold::prepare()` works the hold time out again from the last
+Release value. The calculation moved into `computeHoldTime()`, shared with
+`setRelease()`.
+
+Checks (agent):
+
+- New SelfTest check `S7 release hold time survives a sample-rate change`
+  (48 kHz then 96 kHz, Release 0.3): failed before the change (0.647 s), passes
+  after it (1.295 s, expected 1.294 s).
+- `SporaGoldenRender --compare`: all ten scenarios identical (each scene
+  prepares once).
+- SporaProcessorTest: 0 failed. SporaSelfTest: 0 failed, or only the S8 timing
+  check under background load.
+- SporaValidationTest: `haze-freeze-worst` measured 6.3 to 6.7 % realtime
+  against a 5 % gate. The build from before the structure refactor (`6758e64`,
+  built in a separate folder) measured 5.0 % and 6.6 % on the same machine at
+  the same time, with the same median block time, so this is machine load and
+  not a change.
 ## Unreleased (after 0.1.0) Freeze sound after a pause in processing: fixed
 
 Date: 2026-12-20

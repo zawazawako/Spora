@@ -16,7 +16,7 @@ static constexpr float kCaptureThreshMin  = 0.0001259f; // -78 dBFS floor clamp
 static constexpr float kCaptureThreshMaxAbs      = 0.05f;   // -26 dBFS absolute ceiling
 static constexpr float kCaptureThreshMaxPeakMult = 0.25f;   // or peak - 12 dB, whichever is smaller
 
-// 係数を求める。保持時間は Release が変わったときに setRelease() が求める
+// 係数と、今の Release での保持時間を求める
 void CaptureHold::prepare (double sampleRate) noexcept
 {
     sr = sampleRate;
@@ -43,6 +43,10 @@ void CaptureHold::prepare (double sampleRate) noexcept
     floorSlowCoeff = (float) (1.0 - std::exp (-1.0 / (2.0 * sr)));
 
     lastLoudAgeGateSamples = (juce::int64) (4.0 * sr);
+
+    // 保持時間はサンプル数で持つので、サンプルレートが変わったら求め直す。
+    // ホストは同じ Release を渡し続けるので、setRelease() では求め直されない
+    computeHoldTime();
 }
 
 // 入力が止まったとき、直前の音を保持する機能の状態を全て初期状態に戻す。
@@ -69,15 +73,21 @@ void CaptureHold::setRelease (float release) noexcept
     if (release != lastReleaseForHold)
     {
         lastReleaseForHold = release;
-        holdInfinite = release >= 0.99f;
-        holdTimeSamples = holdInfinite
-            ? (juce::int64) 0
-            : (juce::int64) (0.25 * std::pow (240.0, (double) release) * sr);
-        holdDecayMul = holdInfinite
-            ? 1.0f
-            : std::exp (-6.907755f / (float) juce::jmax ((juce::int64) 1,
-                                                         holdTimeSamples));
+        computeHoldTime();
     }
+}
+
+// lastReleaseForHold と sr から、保持時間と減衰の係数を求める
+void CaptureHold::computeHoldTime() noexcept
+{
+    holdInfinite = lastReleaseForHold >= 0.99f;
+    holdTimeSamples = holdInfinite
+        ? (juce::int64) 0
+        : (juce::int64) (0.25 * std::pow (240.0, (double) lastReleaseForHold) * sr);
+    holdDecayMul = holdInfinite
+        ? 1.0f
+        : std::exp (-6.907755f / (float) juce::jmax ((juce::int64) 1,
+                                                     holdTimeSamples));
 }
 
 // 1 サンプル分の判定。保持に入ったときと期限が切れたときに、それを返す

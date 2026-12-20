@@ -7,6 +7,9 @@ Fixed:
   and is still on keeps playing; everything else from before the pause is
   silent, including a Freeze switched off or on during the pause. Settings are
   kept.
+- The Release hold time no longer halves or doubles when the host changes the
+  sample rate while Release is above 0. Before, it stayed at the length worked
+  out for the old rate until Release was moved.
 
 Known limitations:
 

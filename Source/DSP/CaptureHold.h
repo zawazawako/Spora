@@ -24,6 +24,8 @@ public:
     int rewindIndex() const noexcept            { return lastLoudIdx + rewindSamples; }
 
 private:
+    void computeHoldTime() noexcept;
+
     double sr = 48000.0;
 
     State captureState = State::active;

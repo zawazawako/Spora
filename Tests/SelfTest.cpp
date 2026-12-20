@@ -1818,6 +1818,43 @@ static float releaseBurst (double sr, juce::int64 i, double freqHz,
     return 0.0f;
 }
 
+// サンプルレートが変わっても、Release の保持時間が秒で保たれるか。
+// プロセッサは値が変わったときだけ計算し直すので、prepare() のあとに同じ値を渡しても計算されない
+static void testReleaseHoldAfterRateChange()
+{
+    auto e = std::unique_ptr<SporaEngine> (makeEngine (48000.0, 128));
+    setReleaseCommon (*e);
+    setPlain (*e, spora::pRelease, 0.3f);
+
+    const double sr = 96000.0;
+    const int block = 128;
+    e->prepare (sr, block);
+
+    juce::AudioBuffer<float> buf (2, block);
+    juce::MidiBuffer midi;
+    double heldAt = -1.0, expiredAt = -1.0;
+    for (juce::int64 pos = 0; pos < (juce::int64) (5.0 * sr) && expiredAt < 0.0; pos += block)
+    {
+        for (int ch = 0; ch < 2; ++ch)
+            for (int i = 0; i < block; ++i)
+                buf.setSample (ch, i, releaseBurst (sr, pos + i, 440.0, 0.0));
+        e->process (buf, midi);
+
+        const double t = (double) (pos + block) / sr;
+        const int state = e->getCaptureStateDebug();
+        if (state == 1 && heldAt < 0.0)
+            heldAt = t;
+        if (state == 2 && heldAt >= 0.0)
+            expiredAt = t;
+    }
+
+    const double expected = 0.25 * std::pow (240.0, 0.3);
+    const double hold = expiredAt - heldAt;
+    check (heldAt >= 0.0 && expiredAt >= 0.0 && std::abs (hold - expected) < 0.1 * expected,
+           "S7 release hold time survives a sample-rate change",
+           "48k -> 96k, release=0.3: held " + juce::String (hold, 3) + " s (expected "
+               + juce::String (expected, 3) + " s)");
+}
 static void testReleaseOffRegression()
 {
     // release=0 (regression, direction 0711_1 §"SelfTest 追加" item 1): after the
@@ -3159,6 +3196,7 @@ int main()
     testReleaseReCapture();
     testHeldContinuityAndTransition();
     testRevivalGate();
+    testReleaseHoldAfterRateChange();
     testReleaseNoLateRepeatOrRampRevival();
     testQuietInputReopensWet();
 
