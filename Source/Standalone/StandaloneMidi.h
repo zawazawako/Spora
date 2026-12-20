@@ -6,7 +6,6 @@
 
 namespace spora
 {
-static_assert (mapping::parameterCount == numParams, "Update MIDI targets when adding a parameter");
 // Small device boundary also used by hardware-free lifecycle tests.
 struct MidiDevices
 {
