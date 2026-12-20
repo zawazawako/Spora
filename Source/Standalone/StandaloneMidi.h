@@ -6,17 +6,20 @@
 
 namespace spora
 {
-// Small device boundary also used by hardware-free lifecycle tests.
+// MIDI 入力デバイスの抽象境界。実機なしのライフサイクルテストでも差し替えて使う
 struct MidiDevices
 {
     virtual ~MidiDevices() = default;
     virtual juce::Array<juce::MidiDeviceInfo> list() = 0;
     virtual bool enabled (const juce::String&) = 0;
     virtual void attach (const juce::String&, juce::MidiInputCallback*) = 0;
-    // All callbacks must be serialised, as in AudioDeviceManager.
-    // Must wait for any in-flight callback before returning.
+
+    // すべてのコールバックは AudioDeviceManager と同じく直列に呼ばれる前提。
+    // detach は実行中のコールバックが終わるまで待ってから戻る必要がある
     virtual void detach (const juce::String&, juce::MidiInputCallback*) = 0;
 };
+
+// JUCE の AudioDeviceManager へ橋渡しする実装
 struct ManagedMidiDevices final : MidiDevices
 {
     explicit ManagedMidiDevices (juce::AudioDeviceManager& m) : manager (m) {}
@@ -27,6 +30,7 @@ struct ManagedMidiDevices final : MidiDevices
     juce::AudioDeviceManager& manager;
 };
 
+// Standalone 版の MIDI Mapping 管理。デバイス監視、受信、APVTS への反映、XML 永続化を担う
 class StandaloneMidi final : private juce::AudioProcessorValueTreeState::Listener,
                              private juce::Timer
 {

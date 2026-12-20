@@ -5,6 +5,7 @@ namespace spora
 {
 thread_local const StandaloneMidi* StandaloneMidi::writer = nullptr;
 
+// APVTS リスナーを登録し、設定の読み込みとデバイスの接続監視を開始する
 StandaloneMidi::StandaloneMidi (SporaAudioProcessor& p, MidiDevices& d, juce::File f, bool runTimer, juce::PropertiesFile* legacy)
     : processor (p), deviceAccess (d), file (std::move (f))
 {
@@ -35,6 +36,7 @@ StandaloneMidi::StandaloneMidi (SporaAudioProcessor& p, MidiDevices& d, juce::Fi
         startTimer (5);
 }
 
+// タイマーと受信コールバックを止め、押下中の hold を離してからリスナーを解除する
 StandaloneMidi::~StandaloneMidi()
 {
     stopTimer();
@@ -45,6 +47,7 @@ StandaloneMidi::~StandaloneMidi()
         processor.apvts.removeParameterListener (mapping::ids[i], this);
 }
 
+// 選択中デバイスのプロファイルを返す。未選択なら nullptr
 StandaloneMidi::Profile* StandaloneMidi::profile()
 {
     for (auto& p : profiles)
@@ -61,6 +64,7 @@ const StandaloneMidi::Profile* StandaloneMidi::profile() const
     return nullptr;
 }
 
+// 接続中の全デバイスから受信コールバックを外す
 void StandaloneMidi::detach()
 {
     for (int i = 0; i < static_cast<int> (profiles.size()); ++i)
@@ -68,6 +72,7 @@ void StandaloneMidi::detach()
             deviceAccess.detach (profiles[i].id, &receivers[i]);
 }
 
+// 接続中の全デバイスへ受信コールバックを付け直す
 void StandaloneMidi::attach()
 {
     for (int i = 0; i < static_cast<int> (profiles.size()); ++i)
@@ -75,6 +80,7 @@ void StandaloneMidi::attach()
             deviceAccess.attach (profiles[i].id, &receivers[i]);
 }
 
+// 受信を止めた状態で呼ぶ。割り当てと現在値を Core へ同期し、Learn を解除する
 void StandaloneMidi::configure (bool allDevices)
 {
     if (! allDevices && selectedIndex >= 0)
@@ -99,6 +105,7 @@ void StandaloneMidi::configure (bool allDevices)
     ++revision;
 }
 
+// 操作対象の MIDI デバイスを切り替え、必要ならプロファイルを新規作成して保存する
 void StandaloneMidi::selectDevice (const juce::String& id)
 {
     if (id == selected)
@@ -139,6 +146,7 @@ void StandaloneMidi::selectDevice (const juce::String& id)
     save();
 }
 
+// 利用可能な MIDI 入力に、未接続の保存済みデバイスを加えた一覧を返す
 juce::Array<juce::MidiDeviceInfo> StandaloneMidi::devices()
 {
     auto result = deviceAccess.list();
@@ -154,6 +162,7 @@ juce::Array<juce::MidiDeviceInfo> StandaloneMidi::devices()
     return result;
 }
 
+// 各プロファイルの有効状態を確認し、変化があれば受信コールバックを付け直す
 void StandaloneMidi::pollDevices()
 {
     const auto available = deviceAccess.list();
@@ -172,7 +181,7 @@ void StandaloneMidi::pollDevices()
         for (int i = 0; i < static_cast<int> (profiles.size()); ++i)
             if (receivers[i].attached && ! enabled[i])
                 releaseHolds (i);
-        configure (true); // discard stale controls; never reopen a port
+        configure (true); // 切断時の古い操作を捨て、ポートは自動で開き直さない
         for (int i = 0; i < static_cast<int> (profiles.size()); ++i)
         {
             receivers[i].attached = enabled[i];
@@ -185,6 +194,7 @@ void StandaloneMidi::pollDevices()
         : "Enable this input in Audio/MIDI Settings";
 }
 
+// プリセットや状態の復元後に、全デバイスの pickup を現在値からやり直させる
 void StandaloneMidi::rearm()
 {
     detach();
@@ -192,6 +202,7 @@ void StandaloneMidi::rearm()
     attach();
 }
 
+// 指定した対象の MIDI Learn を開始する
 void StandaloneMidi::learn (int target)
 {
     if (! connected || target < 0 || target >= mapping::targetCount)
@@ -203,6 +214,7 @@ void StandaloneMidi::learn (int target)
     attach();
 }
 
+// 進行中の MIDI Learn を中止する
 void StandaloneMidi::cancelLearn()
 {
     if (learnTarget >= 0)
@@ -213,6 +225,7 @@ void StandaloneMidi::cancelLearn()
     }
 }
 
+// Learn 候補と同じチャンネル・CC/ノートを使っている別対象の番号を返す。競合なしは -1
 int StandaloneMidi::conflict() const
 {
     if (learnTarget < 0 || candidate() == 0 || profile() == nullptr)
@@ -224,6 +237,7 @@ int StandaloneMidi::conflict() const
     return -1;
 }
 
+// Learn 候補を割り当てとして確定し保存する。競合時は replace が true なら上書きする
 bool StandaloneMidi::acceptLearn (bool replace)
 {
     if (learnTarget < 0 || candidate() == 0 || profile() == nullptr)
@@ -247,6 +261,7 @@ bool StandaloneMidi::acceptLearn (bool replace)
     return true;
 }
 
+// 指定した対象の割り当てを消去して保存する
 void StandaloneMidi::clear (int target)
 {
     if (profile() == nullptr || target < 0 || target >= mapping::targetCount)
@@ -258,6 +273,7 @@ void StandaloneMidi::clear (int target)
     save();
 }
 
+// 指定した対象の操作モードを変更して保存する
 void StandaloneMidi::setMode (int target, mapping::Mode mode)
 {
     if (profile() == nullptr || target < 0 || target >= mapping::targetCount)
@@ -271,11 +287,13 @@ void StandaloneMidi::setMode (int target, mapping::Mode mode)
     save();
 }
 
+// 指定した対象の現在の割り当てを返す
 mapping::Binding StandaloneMidi::binding (int target) const
 {
     return profile() != nullptr ? profile()->bindings[target] : mapping::Binding { 0, 0, mapping::defaultMode (target), false };
 }
 
+// GUI など MIDI Mapping 以外からのパラメータ変更を Core へ通知する
 void StandaloneMidi::parameterChanged (const juce::String& id, float)
 {
     if (writer == this)
@@ -297,6 +315,7 @@ void StandaloneMidi::Receiver::handleIncomingMidiMessage (juce::MidiInput*, cons
     owner->receive (index, message);
 }
 
+// 3 バイトの MIDI メッセージを解釈し、CC・ノート・チャンネル解放を Core へ渡す
 void StandaloneMidi::receive (int device, const juce::MidiMessage& message)
 {
     if (message.getRawDataSize() != 3)
@@ -311,6 +330,7 @@ void StandaloneMidi::receive (int device, const juce::MidiMessage& message)
         core.receive (channel, data[1], kind == 0x80 ? 0 : data[2], device, kind != 0xb0);
 }
 
+// Core に溜まった更新をメッセージスレッドで取り出し、APVTS と Panic へ反映する
 void StandaloneMidi::pump()
 {
     const auto state = processor.getStateRevision();
@@ -330,7 +350,7 @@ void StandaloneMidi::pump()
             continue;
         }
         if (i >= mapping::parameterCount)
-            continue; // macros expand in Core before coalescing
+            continue; // Macro は Core 側で対象パラメータへ展開済み
         auto& p = *parameters[i];
         value = p.convertTo0to1 (p.convertFrom0to1 (value));
         if (value == p.getValue())
@@ -342,6 +362,7 @@ void StandaloneMidi::pump()
     }
 }
 
+// 1 秒ごとにデバイス状態を確認し、毎回タイマー周期で受信値を反映する
 void StandaloneMidi::timerCallback()
 {
     const auto now = juce::Time::getMillisecondCounterHiRes();
@@ -353,6 +374,7 @@ void StandaloneMidi::timerCallback()
     pump();
 }
 
+// 対象の現在の正規化値を返す。Macro は対象 2 パラメータの平均を返す
 float StandaloneMidi::readTarget (int i) const
 {
     if (i == mapping::cloud)
@@ -364,6 +386,7 @@ float StandaloneMidi::readTarget (int i) const
     return parameters[i]->getValue();
 }
 
+// このデバイスが押下したままの hold 対象を 0 に戻す
 void StandaloneMidi::releaseHolds (int device)
 {
     for (int i = 0; i < mapping::parameterCount; ++i)
@@ -401,6 +424,7 @@ std::optional<mapping::Mode> modeFromString (const juce::String& text)
 }
 } // namespace
 
+// XML ファイルからデバイスごとの MIDI マッピング設定を読み込む
 void StandaloneMidi::load()
 {
     if (! file.existsAsFile())
@@ -450,7 +474,7 @@ void StandaloneMidi::load()
                 continue;
             if (! entry->hasTagName ("Binding") || ! mode.has_value())
                 continue;
-            // Strict integer parsing: malformed text must not silently become CC0.
+            // 壊れた文字列が黙って CC 0 に化けないよう数字列を厳密に検証する
             const auto ch = entry->getStringAttribute ("channel"), cc = entry->getStringAttribute ("cc");
             if (ch.isEmpty() || cc.isEmpty() || ! ch.containsOnly ("0123456789") || ! cc.containsOnly ("0123456789")
                 || ch.length() > 2 || cc.length() > 3)
@@ -474,6 +498,7 @@ void StandaloneMidi::load()
         selected.clear();
 }
 
+// 現在の全プロファイルを一時ファイル経由で XML に保存する
 bool StandaloneMidi::save()
 {
     juce::XmlElement xml ("MidiMapping");
@@ -508,6 +533,7 @@ bool StandaloneMidi::save()
     return ok;
 }
 
+// 旧設定ファイル形式の MIDI マッピングを現行 XML へ移行する
 void StandaloneMidi::migrateLegacy (juce::PropertiesFile& legacy)
 {
     const auto text = legacy.getValue ("midiMappingsV1");
@@ -565,7 +591,7 @@ void StandaloneMidi::migrateLegacy (juce::PropertiesFile& legacy)
         profiles.push_back (std::move (p));
     }
     if (save())
-        profiles.clear(); // normal loader now validates the new file
-    // Keep old settings untouched as a recoverable migration source.
+        profiles.clear(); // 新ファイルを通常の load() で検証し直す
+    // 移行元として復旧できるよう旧設定は残す
 }
 }
