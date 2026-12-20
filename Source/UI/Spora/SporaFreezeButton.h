@@ -22,8 +22,8 @@ public:
 
         constexpr float diameter = 7.0f;
         const auto dot = juce::Rectangle<float> { diameter, diameter }
-                             .withCentre ({ (float) getHeight() * 0.5f,
-                                            (float) getHeight() * 0.5f });
+                             .withCentre ({ static_cast<float> (getHeight()) * 0.5f,
+                                            static_cast<float> (getHeight()) * 0.5f });
 
         g.setColour (electronica::palette().accentStrong);
         g.fillEllipse (dot);
