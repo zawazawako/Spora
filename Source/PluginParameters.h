@@ -55,7 +55,7 @@ inline float normalizeForEngine (const ParamDesc& d, float plain)
         case ParamDesc::Type::Float:
             return (plain - d.min) / (d.max - d.min);
         case ParamDesc::Type::Choice:
-            return d.numChoices > 1 ? plain / (float) (d.numChoices - 1) : 0.0f;
+            return d.numChoices > 1 ? plain / static_cast<float> (d.numChoices - 1) : 0.0f;
         case ParamDesc::Type::Bool:
             return plain;
     }
@@ -90,7 +90,7 @@ inline void restoreHostParameterState (juce::AudioProcessorValueTreeState& apvts
                 apvts.getParameter (child.getProperty ("id").toString())))
         {
             if (! child.hasProperty ("value")) continue;
-            const auto canonical = p->convertTo0to1 ((float) child.getProperty ("value"));
+            const auto canonical = p->convertTo0to1 (static_cast<float> (child.getProperty ("value")));
             const auto stored = child.getProperty ("hostNormalizedValue", canonical).toString();
             const auto* first = stored.toRawUTF8();
             const auto* last = first + stored.getNumBytesAsUTF8();
