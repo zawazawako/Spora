@@ -1,5 +1,35 @@
 # Spora TESTLOG
 
+## Unreleased (after 0.1.0) Source layout and comment refactor: output unchanged
+
+Date: 2026-12-20
+
+No change in behaviour. Branches `refactor/structure` (merged into `main`) and
+`refactor/dsp-tidy`.
+
+- Files: the DSP sources moved to `Source/DSP/` and the standalone sources to
+  `Source/Standalone/`. Small headers were folded into the files that use them
+  (`Meters.h`, `TailPolicy.h`, `Params.h`, `HostParameterState.h`,
+  `StandaloneMidiSettings.cpp`). The parameter definitions moved to
+  `DSP/SporaParams.h`.
+- Classes: the feed DC blocker and watchdog moved from `SporaEngine` into
+  `FeedPath`, and the Release capture hold into a new `CaptureHold` class.
+  Multi-line member functions of `FreezeSlots`, `AgeChain`, `HazeDiffuser` and
+  `MidiMappingPanel` moved from the headers into `.cpp` files.
+- Comments: `AgeChain`, `HazeDiffuser`, `FeedPath`, `CaptureHold` and the MIDI
+  mapping core now have Japanese comments. C-style casts in the four DSP
+  modules became `static_cast`. Raw parameter numbers in the MIDI mapping were
+  replaced by `ParamIndex` names.
+
+Checks (agent), after every commit:
+
+- `SporaGoldenRender --compare`: all ten scenarios identical.
+- SporaProcessorTest and SporaMidiMappingTest: 0 failed. SporaSelfTest: 0
+  failed, or only the S8 timing check under background load.
+- The tail-length check moved from SelfTest to ProcessorTest and now calls
+  `getTailLengthSeconds()` on the real processor.
+- Final Release builds of VST3 and Standalone with LTO: only the existing
+  C4458 warning (`playHead` in `PluginProcessor.cpp`).
 ## Unreleased (after 0.1.0) Release hold time after a sample-rate change: fixed
 
 Date: 2026-12-20
