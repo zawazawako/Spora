@@ -5,7 +5,7 @@ namespace spora
 
 void FreezeSlots::prepare (int lengthSamples, double sampleRate)
 {
-    fadeLengthSamples = juce::jmax (1, (int) (1.0 * sampleRate));   // PLAN §3.7,
+    fadeLengthSamples = juce::jmax (1, static_cast<int> (1.0 * sampleRate));   // PLAN §3.7,
                                                                      // direction 0712_1 §2
                                                                      // (0.7 s -> 1.0 s after the first
                                                                      // measurement: -60 dB over 0.7 s is
@@ -14,7 +14,7 @@ void FreezeSlots::prepare (int lengthSamples, double sampleRate)
                                                                      // still too abrupt for the user's
                                                                       // "fade out" request)
     loopLengthSamples = juce::jlimit (1, lengthSamples,
-                                      (int) sampleRate);   // direction 0730_1: latest 1 s
+                                      static_cast<int> (sampleRate));   // direction 0730_1: latest 1 s
     for (auto& s : slots)
     {
         s.buffer.prepare (lengthSamples);
@@ -52,7 +52,7 @@ void FreezeSlots::reset() noexcept
 // once per block per slot even when the value has not changed.
 bool FreezeSlots::setSlotOn (int slotIdx, bool on, const RingBuffer& liveRing) noexcept
 {
-    auto& s = slots[(size_t) slotIdx];
+    auto& s = slots[static_cast<size_t> (slotIdx)];
     const bool wasOn = s.lastOn;
     s.lastOn = on;
 
@@ -97,7 +97,7 @@ bool FreezeSlots::setSlotOn (int slotIdx, bool on, const RingBuffer& liveRing) n
 // ~1.0 s tail, not a sample-accurate deadline.
 void FreezeSlots::tickFade (int slotIdx, int numSamples) noexcept
 {
-    auto& s = slots[(size_t) slotIdx];
+    auto& s = slots[static_cast<size_t> (slotIdx)];
     if (s.state != State::fading)
         return;
 
@@ -114,7 +114,7 @@ void FreezeSlots::tickFade (int slotIdx, int numSamples) noexcept
 // copying. Call once per block from SporaEngine::process().
 void FreezeSlots::tickCopy (int slotIdx, const RingBuffer& liveRing) noexcept
 {
-    auto& s = slots[(size_t) slotIdx];
+    auto& s = slots[static_cast<size_t> (slotIdx)];
     if (s.state != State::copying)
         return;
 

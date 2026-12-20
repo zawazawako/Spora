@@ -64,7 +64,7 @@ public:
     // complete, SporaEngine reads the ON-edge-fixed loop directly from the live ring.
     bool isSelectable (int slotIdx) const noexcept
     {
-        const auto st = slots[(size_t) slotIdx].state;
+        const auto st = slots[static_cast<size_t> (slotIdx)].state;
         return st == State::copying || st == State::active || st == State::fading;
     }
 
@@ -75,15 +75,15 @@ public:
         return st == State::copying || st == State::active;
     }
 
-    bool isCopying (int slotIdx) const noexcept            { return slots[(size_t) slotIdx].state == State::copying; }
-    bool isFading (int slotIdx) const noexcept             { return slots[(size_t) slotIdx].state == State::fading; }
-    int  fadeElapsedSamples (int slotIdx) const noexcept   { return slots[(size_t) slotIdx].fadeElapsed; }
+    bool isCopying (int slotIdx) const noexcept            { return slots[static_cast<size_t> (slotIdx)].state == State::copying; }
+    bool isFading (int slotIdx) const noexcept             { return slots[static_cast<size_t> (slotIdx)].state == State::fading; }
+    int  fadeElapsedSamples (int slotIdx) const noexcept   { return slots[static_cast<size_t> (slotIdx)].fadeElapsed; }
     int  fadeLengthSamplesTotal() const noexcept           { return fadeLengthSamples; }
 
-    const RingBuffer& buffer (int slotIdx) const noexcept  { return slots[(size_t) slotIdx].buffer; }
-    int headIndex (int slotIdx) const noexcept             { return slots[(size_t) slotIdx].head; }
-    int loopStartIndex (int slotIdx) const noexcept        { return slots[(size_t) slotIdx].loopStart; }
-    int playbackOffsetSamples (int slotIdx) const noexcept { return slots[(size_t) slotIdx].playbackOffset; }
+    const RingBuffer& buffer (int slotIdx) const noexcept  { return slots[static_cast<size_t> (slotIdx)].buffer; }
+    int headIndex (int slotIdx) const noexcept             { return slots[static_cast<size_t> (slotIdx)].head; }
+    int loopStartIndex (int slotIdx) const noexcept        { return slots[static_cast<size_t> (slotIdx)].loopStart; }
+    int playbackOffsetSamples (int slotIdx) const noexcept { return slots[static_cast<size_t> (slotIdx)].playbackOffset; }
     int loopLengthSamplesTotal() const noexcept             { return loopLengthSamples; }
 
     bool wasOn (int slotIdx) const noexcept { return slots[static_cast<size_t> (slotIdx)].lastOn; }
@@ -98,7 +98,7 @@ public:
     // budget across ring -> slot1 -> slot2 -> slot3, PLAN §3.8 amendment).
     void clearRange (int slotIdx, int start, int n) noexcept
     {
-        slots[(size_t) slotIdx].buffer.clearRange (start, n);
+        slots[static_cast<size_t> (slotIdx)].buffer.clearRange (start, n);
     }
 
 private:
