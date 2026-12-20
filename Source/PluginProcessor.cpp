@@ -1,5 +1,4 @@
 #include "PluginProcessor.h"
-#include "HostParameterState.h"
 #if ! defined (SPORA_HEADLESS_PROCESSOR_TEST)
  #include "PluginEditor.h"
  #include "UI/Spora/SporaPalette.h"

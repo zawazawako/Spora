@@ -3,7 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <atomic>
 #include <limits>
-#include "Params.h"
+#include "PluginParameters.h"
 #include "PresetManager.h"
 #include "DSP/SporaEngine.h"
 
