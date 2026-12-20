@@ -281,7 +281,7 @@ void SporaEngine::panic()
 // Freeze の ON/OFF 判定
 bool SporaEngine::isFreezeOn (int slot) const noexcept
 {
-    return plainValue[static_cast<size_t> (pFreeze1 + slot)] != 0.0f;
+    return plainValue[static_cast<size_t> (pFreeze1 + slot)] >= 0.5f;
 }
 
 // ホストの呼び出しが止まった後に、鳴らすべきでない音を消す
