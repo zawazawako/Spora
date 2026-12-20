@@ -1,6 +1,5 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
-#include "Standalone/MidiMapping.h"
 #include "UI/Spora/SporaPalette.h"
 #include <cmath>
 

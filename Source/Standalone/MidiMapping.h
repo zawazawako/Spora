@@ -6,10 +6,10 @@
 #include <cstdint>
 #include <cstring>
 
+#include "DSP/SporaParams.h"
+
 namespace spora
 {
-inline float macroParameterValue (float start, float startMacro, float value) noexcept
-{ return std::clamp (start + (value - startMacro), 0.0f, 1.0f); }
 namespace mapping
 {
 inline constexpr int parameterCount = 25, cloud = 25, character = 26, panic = 27, targetCount = 28, deviceCount = 16;

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 namespace spora
 {
 
@@ -30,5 +32,11 @@ enum ParamIndex
     pInputSource,
     numParams
 };
+
+// Macro を動かしたときの、対象のパラメータの値。動かし始めた時点の値に Macro の変化分を足す
+inline float macroParameterValue (float start, float startMacro, float value) noexcept
+{
+    return std::clamp (start + (value - startMacro), 0.0f, 1.0f);
+}
 
 } // namespace spora
