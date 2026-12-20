@@ -5,14 +5,14 @@
 namespace spora
 {
 
-// Fixed-length mono ring buffer (PLAN §3.1). All allocation happens in prepare().
+// 長さが固定のモノラルのリングバッファ。確保は prepare() だけで行う
 class RingBuffer
 {
 public:
     void prepare (int lengthSamples)
     {
         len = lengthSamples > 0 ? lengthSamples : 1;
-        data.assign ((size_t) len, 0.0f);
+        data.assign (static_cast<size_t> (len), 0.0f);
         w = 0;
     }
 
@@ -21,30 +21,26 @@ public:
         std::fill (data.begin(), data.end(), 0.0f);
     }
 
-    // clears n samples starting at 'start' (wrapping); for split-clear on panic
+    // start から n サンプルを 0 にする。Panic のときに、数ブロックに分けて消すのに使う
     void clearRange (int start, int n) noexcept
     {
         int idx = wrap (start);
         for (int i = 0; i < n; ++i)
         {
-            data[(size_t) idx] = 0.0f;
+            data[static_cast<size_t> (idx)] = 0.0f;
             if (++idx >= len)
                 idx = 0;
         }
     }
 
-    // Copies n samples from src into this buffer, starting at the same index 'start'
-    // in both (wrapping). Used by FreezeSlots for the split-copy snapshot from the
-    // live ring (PLAN §3.7): both buffers are prepared to the same length, so a plain
-    // index-for-index copy is sufficient (no resampling). This is a member of
-    // RingBuffer so it can reach src's private `data` directly - no public raw-sample
-    // accessor is needed elsewhere. No allocation; safe to call from processBlock.
+    // src の start から n サンプルを、同じ位置にコピーする。Freeze のスナップショットを分けてコピーするのに使う。
+    // 2 つのバッファは同じ長さで準備するので、位置をそのまま対応させればよい
     void copyRangeFrom (const RingBuffer& src, int start, int n) noexcept
     {
         int idx = wrap (start);
         for (int i = 0; i < n; ++i)
         {
-            data[(size_t) idx] = src.data[(size_t) idx];
+            data[static_cast<size_t> (idx)] = src.data[static_cast<size_t> (idx)];
             if (++idx >= len)
                 idx = 0;
         }
@@ -52,35 +48,34 @@ public:
 
     void write (float v) noexcept
     {
-        data[(size_t) w] = v;
+        data[static_cast<size_t> (w)] = v;
         if (++w >= len)
             w = 0;
     }
 
-
-    // Four-point Catmull-Rom interpolation (PLAN §3.4, quality stage 2).
+    // 4 点の Catmull-Rom 補間で読む
     float readCatmullRom (double pos) const noexcept
     {
-        const int i1 = (int) pos;
-        const float t = (float) (pos - (double) i1);
-        return catmullRom (data[(size_t) wrap (i1 - 1)],
-                           data[(size_t) wrap (i1)],
-                           data[(size_t) wrap (i1 + 1)],
-                           data[(size_t) wrap (i1 + 2)], t);
+        const int i1 = static_cast<int> (pos);
+        const float t = static_cast<float> (pos - static_cast<double> (i1));
+        return catmullRom (data[static_cast<size_t> (wrap (i1 - 1))],
+                           data[static_cast<size_t> (wrap (i1))],
+                           data[static_cast<size_t> (wrap (i1 + 1))],
+                           data[static_cast<size_t> (wrap (i1 + 2))], t);
     }
 
-    // Region-scoped variant used by Freeze loops. Guard points wrap inside the
-    // selected region, never into adjacent material in the four-second buffer.
+    // Freeze のループ用。補間に使う前後の点も、選んだ範囲の中で折り返す。
+    // 4 秒のバッファの、範囲の外の音は読まない
     float readCatmullRomRegion (int regionStart, int regionLength,
                                 double localPos) const noexcept
     {
-        const int i1 = (int) localPos;
-        const float t = (float) (localPos - (double) i1);
+        const int i1 = static_cast<int> (localPos);
+        const float t = static_cast<float> (localPos - static_cast<double> (i1));
         const auto sampleAt = [&] (int localIndex) noexcept
         {
             while (localIndex < 0)             localIndex += regionLength;
             while (localIndex >= regionLength) localIndex -= regionLength;
-            return data[(size_t) wrap (regionStart + localIndex)];
+            return data[static_cast<size_t> (wrap (regionStart + localIndex))];
         };
         return catmullRom (sampleAt (i1 - 1), sampleAt (i1),
                            sampleAt (i1 + 1), sampleAt (i1 + 2), t);
@@ -89,10 +84,7 @@ public:
     int length() const noexcept      { return len; }
     int writeIndex() const noexcept  { return w; }
 
-    // Rewinds/advances the write head without touching any sample data (PLAN §3.12,
-    // direction 0711_1 §3: used once on the Active->Held capture-hold transition to
-    // snap the head back to "last loud position + a small margin", so the grains'
-    // held material is the sounding tail rather than the decayed-to-silence one).
+    // 中身には触らずに、書き込み位置だけを動かす。Release の保持に入るときに使う
     void setWriteIndex (int newIndex) noexcept { w = wrap (newIndex); }
 
     int wrap (int i) const noexcept
