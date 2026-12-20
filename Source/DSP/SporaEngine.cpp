@@ -157,10 +157,9 @@ SporaEngine::SporaEngine()
     }
 }
 
-void SporaEngine::prepare (double sampleRate, int maxBlockSize)
+void SporaEngine::prepare (double sampleRate, int)
 {
     sr = sampleRate;
-    maxBlock = maxBlockSize;
 
     const double smoothSec = 0.02;
     inputGainSm.reset (sr, smoothSec);

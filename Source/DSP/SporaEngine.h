@@ -53,7 +53,6 @@ public:
 
     // Feed watchdog observation hooks (PLAN §3.6, direction 0709_3 §3; self-test use)
     float getWatchdogGainMin() const noexcept      { return feedPath.watchdogGainMin(); }
-    void  resetWatchdogStats() noexcept            { feedPath.resetWatchdogMin(); }
 
     // Release capture-hold observation hooks (self-test/diagnostic use only): plain
     // reads of the state machine, safe to call from the harness between blocks.
@@ -79,7 +78,6 @@ private:
     bool isFreezeOn (int slot) const noexcept;
 
     double sr = 48000.0;
-    int    maxBlock = 0;
     bool   prepared = false;
 
     std::array<float, numParams> plainValue {}; // de-normalized targets
