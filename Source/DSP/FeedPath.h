@@ -6,85 +6,45 @@
 namespace spora
 {
 
-// Lightweight Age insert inside the feedback loop (PLAN §3.6, S5). It deliberately
-// omits hiss, wow/flutter, SRR and heavy saturation: each recirculation only becomes
-// a little darker and quieter, so generations decay without duplicating AgeChain.
+// Feed の帰還の経路。軽い Age、DC ブロッカー、帰還が強すぎるときに絞るウォッチドッグを持つ。
+// 帰還させる値を計算するだけで、その値をリングに足すのは SporaEngine が行う
 class FeedPath
 {
 public:
-    void prepare (double sampleRate, float initialAge) noexcept
-    {
-        sr = sampleRate;
-        cutoffCoeffSm.reset (sr, 0.020);
-        lossSm.reset (sr, 0.020);
-        mixSm.reset (sr, 0.020);
-        primeAge (initialAge);
-        reset();
-    }
+    void prepare (double sampleRate, float initialAge) noexcept;
+    void reset() noexcept;
+    void clearDcBlocker() noexcept;
+    void resetWatchdog() noexcept;
 
-    void reset() noexcept
-    {
-        lpfState = 0.0f;
-        bypassed = mixSm.getTargetValue() <= 0.0f;
-    }
+    void setAge (float age01) noexcept;
+    void updateWatchdog (float writeVal) noexcept;
+    float process (float wetMono, float smoothedFeedGain) noexcept;
+    float processInsert (float x) noexcept;
 
-    void setAge (float age01) noexcept
-    {
-        float coeff = 0.0f, loss = 1.0f, mix = 0.0f;
-        computeTargets (age01, coeff, loss, mix);
-        cutoffCoeffSm.setTargetValue (coeff);
-        lossSm.setTargetValue (loss);
-        mixSm.setTargetValue (mix);
-        if (mix > 0.0f)
-            bypassed = false;
-    }
-
-    float processInsert (float x) noexcept
-    {
-        if (bypassed)
-            return x;
-
-        const float coeff = cutoffCoeffSm.getNextValue();
-        const float loss = lossSm.getNextValue();
-        const float mix = mixSm.getNextValue();
-        lpfState = x + coeff * (lpfState - x);
-        const float y = x + (lpfState * loss - x) * mix;
-
-        if (mixSm.getTargetValue() <= 0.0f && ! mixSm.isSmoothing())
-        {
-            lpfState = 0.0f;
-            bypassed = true;
-        }
-        return y;
-    }
+    float watchdogGainMin() const noexcept      { return watchdogMin; }
+    void  resetWatchdogMin() noexcept           { watchdogMin = 1.0f; }
 
 private:
-    void primeAge (float age01) noexcept
-    {
-        float coeff = 0.0f, loss = 1.0f, mix = 0.0f;
-        computeTargets (age01, coeff, loss, mix);
-        cutoffCoeffSm.setCurrentAndTargetValue (coeff);
-        lossSm.setCurrentAndTargetValue (loss);
-        mixSm.setCurrentAndTargetValue (mix);
-        bypassed = mix <= 0.0f;
-    }
-
+    void primeAge (float age01) noexcept;
     void computeTargets (float age01, float& coeff, float& loss,
-                         float& mix) const noexcept
-    {
-        const float age = juce::jlimit (0.0f, 1.0f, age01);
-        const float cutoff = 18000.0f
-            * std::pow (3500.0f / 18000.0f, age);
-        coeff = std::exp (-2.0f * juce::MathConstants<float>::pi
-                          * cutoff / (float) sr);
-        loss = 1.0f - 0.12f * age;
-        mix = age;
-    }
+                         float& mix) const noexcept;
 
     double sr = 48000.0;
     bool bypassed = true;
     float lpfState = 0.0f;
     juce::SmoothedValue<float> cutoffCoeffSm, lossSm, mixSm;
+
+    // DC ブロッカー: 20 Hz の 1 次ハイパス
+    float dcPrevIn = 0.0f, dcPrevOut = 0.0f;
+    float dcR = 0.0f;
+
+    // ウォッチドッグ: リングに書く値のエネルギーを見て、帰還のゲインを下げる
+    float watchdogGain = 1.0f;
+    float watchdogMin = 1.0f;        // 最後に戻してからの最小値。テストで使う
+    float watchdogRmsSq = 0.0f;      // 書き込む値の 2 乗の 1 次平均
+    float watchdogRmsCoeff = 0.0f;   // 50 ms
+    float watchdogDownCoeff = 0.0f;  // 10 ms。ゲインを下げるとき
+    float watchdogUpCoeff = 0.0f;    // 500 ms。ゲインを戻すとき
 };
 
 } // namespace spora

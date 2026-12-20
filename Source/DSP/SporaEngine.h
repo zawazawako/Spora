@@ -51,8 +51,8 @@ public:
     double getFireIntervalCV() const noexcept      { return sched.fireIntervalCV(); }
 
     // Feed watchdog observation hooks (PLAN §3.6, direction 0709_3 §3; self-test use)
-    float getWatchdogGainMin() const noexcept      { return watchdogGainMin; }
-    void  resetWatchdogStats() noexcept            { watchdogGainMin = 1.0f; }
+    float getWatchdogGainMin() const noexcept      { return feedPath.watchdogGainMin(); }
+    void  resetWatchdogStats() noexcept            { feedPath.resetWatchdogMin(); }
 
     // Release capture-hold observation hooks (self-test/diagnostic use only): plain
     // reads of the state machine, safe to call from the harness between blocks.
@@ -68,8 +68,6 @@ private:
     int fireGrains (int count, int forcedFreezeSlot = -1,
                     int forcedLengthSamples = 0,
                     bool fastAttackWindow = false) noexcept;
-    void updateWatchdog (float writeVal) noexcept;   // feed-path energy monitor (PLAN §3.6)
-    float processFeedPath (float wetMono, float smoothedFeedGain) noexcept;
 
     // Recomputes the scheduler's Sync period from clockSync/syncDiv/bpm/hostBpm, but
     // only when one of those inputs actually changed (direction 0710_3 §2: no
@@ -117,15 +115,6 @@ private:
 
     // feed path state (PLAN §3.6, direction 0709_3 §3)
     float feedReturn = 0.0f;       // one-sample-delayed feedback added at the ring write
-    float dcPrevIn = 0.0f, dcPrevOut = 0.0f;   // 1st-order 20 Hz HPF (DC blocker) state
-    float dcR = 0.0f;                          // HPF pole, recomputed in prepare()
-
-    float watchdogGain = 1.0f;
-    float watchdogGainMin = 1.0f;    // minimum observed since reset()/resetWatchdogStats()
-    float watchdogRmsSq = 0.0f;      // one-pole average of the write-value's square
-    float watchdogRmsCoeff = 0.0f;   // 50 ms time constant, recomputed in prepare()
-    float watchdogDownCoeff = 0.0f;  // 10 ms time constant (gain falling)
-    float watchdogUpCoeff = 0.0f;    // 500 ms time constant (gain recovering)
 
     // BPM sync (PLAN §3.2, direction 0710_3 §2). hostBpm crosses the juce_audio_
     // processors boundary as a plain double set once per block by the wrapper; the

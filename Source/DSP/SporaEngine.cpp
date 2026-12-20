@@ -226,15 +226,6 @@ void SporaEngine::prepare (double sampleRate, int maxBlockSize)
     flutterNorm = std::sqrt ((1.0f + flutterCoeff) / juce::jmax (1.0e-6f, 1.0f - flutterCoeff));
 
     feedReturn = 0.0f;
-    dcPrevIn = dcPrevOut = 0.0f;
-    dcR = (float) std::exp (-2.0 * juce::MathConstants<double>::pi * 20.0 / sr);   // 20 Hz HPF pole
-
-    watchdogGain = 1.0f;
-    watchdogGainMin = 1.0f;
-    watchdogRmsSq = 0.0f;
-    watchdogRmsCoeff  = (float) (1.0 - std::exp (-1.0 / (0.050 * sr)));   // 50 ms RMS average
-    watchdogDownCoeff = (float) std::exp (-1.0 / (0.010 * sr));           // 10 ms fall
-    watchdogUpCoeff   = (float) std::exp (-1.0 / (0.500 * sr));          // 500 ms recovery
 
     panicFadeLength = (int) (0.020 * sr);
     panicFadeRemaining = 0;
@@ -314,10 +305,8 @@ void SporaEngine::reset()
     wowPhase = 0.0;
     flutterState = 0.0f;
     feedReturn = 0.0f;
-    dcPrevIn = dcPrevOut = 0.0f;
-    watchdogGain = 1.0f;
-    watchdogGainMin = 1.0f;
-    watchdogRmsSq = 0.0f;
+    feedPath.clearDcBlocker();
+    feedPath.resetWatchdog();
 
     resetHoldState();
     freezeMaintenanceCountdown.fill (-1);
@@ -392,7 +381,7 @@ void SporaEngine::recoverAfterPause() noexcept
     ageChain.reset();
     feedPath.reset();
     feedReturn = 0.0f;
-    dcPrevIn = dcPrevOut = 0.0f;
+    feedPath.clearDcBlocker();
 
     resetHoldState();
 }
@@ -556,34 +545,6 @@ float SporaEngine::softClip (float x) noexcept
         return x;
     const float sign = x > 0.0f ? 1.0f : -1.0f;
     return sign * (knee + (1.0f - knee) * std::tanh ((ax - knee) / (1.0f - knee)));
-}
-
-void SporaEngine::updateWatchdog (float writeVal) noexcept
-{
-    // 50 ms one-pole average of the squared write value (PLAN §3.6). A true windowed
-    // RMS is not required for a lightweight energy watchdog.
-    const float x2 = writeVal * writeVal;
-    watchdogRmsSq += watchdogRmsCoeff * (x2 - watchdogRmsSq);
-    const float rms = std::sqrt (juce::jmax (0.0f, watchdogRmsSq));
-
-    const bool  over   = rms > 0.501f;   // -6 dBFS (PLAN §3.6)
-    const float target = over ? 0.0f : 1.0f;
-    const float coeff  = over ? watchdogDownCoeff : watchdogUpCoeff;   // 10 ms down / 500 ms up
-    watchdogGain = juce::jlimit (0.0f, 1.0f, target + (watchdogGain - target) * coeff);
-
-    if (watchdogGain < watchdogGainMin)
-        watchdogGainMin = watchdogGain;
-}
-
-float SporaEngine::processFeedPath (float wetMono,
-                                    float smoothedFeedGain) noexcept
-{
-    // lightweight generational Age -> DC blocker -> perceptually curved Feed gain.
-    const float inserted = feedPath.processInsert (wetMono);
-    const float dcOut = inserted - dcPrevIn + dcR * dcPrevOut;
-    dcPrevIn = inserted;
-    dcPrevOut = dcOut;
-    return dcOut * smoothedFeedGain * watchdogGain;
 }
 
 int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
@@ -865,7 +826,7 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
         // Feed returns to silence immediately; the DC blocker memory is cleared so it
         // cannot leak a click the next time feed is engaged (direction 0709_3 §3).
         feedReturn = 0.0f;
-        dcPrevIn = dcPrevOut = 0.0f;
+        feedPath.clearDcBlocker();
 
         resetHoldState();
         freezeMaintenanceCountdown.fill (-1);
@@ -1098,7 +1059,7 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
         if (writeAllowed)
         {
             const float writeVal = inputMono + feedReturn;
-            updateWatchdog (writeVal);
+            feedPath.updateWatchdog (writeVal);
             ring.write (writeVal);
         }
 
@@ -1185,7 +1146,8 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
             ageChain.reset();
             diffuser.reset();
             feedPath.reset();
-            feedReturn = dcPrevIn = dcPrevOut = 0.0f;
+            feedReturn = 0.0f;
+            feedPath.clearDcBlocker();
         }
 
         // Feed path (PLAN §3.6): derived from the post-age wet, computed before the
@@ -1195,8 +1157,8 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
         if (panicFadeRemaining > 0 || clearStage != ClearStage::done || ! writeAllowed)
             feedReturn = 0.0f;
         else
-            feedReturn = processFeedPath (0.5f * (wetL + wetR),
-                                          feedGainCurrent);
+            feedReturn = feedPath.process (0.5f * (wetL + wetR),
+                                           feedGainCurrent);
 
         // panic: fade wet to zero over 20 ms, then kill grains and start the clear
         if (panicFadeRemaining > 0)
