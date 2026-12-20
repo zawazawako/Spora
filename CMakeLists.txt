@@ -12,6 +12,15 @@ add_compile_options($<$<CXX_COMPILER_ID:MSVC>:/utf-8>)
 
 add_subdirectory(../JUCE JUCE)
 
+# DSP のソース。プラグインと、テスト用の道具のすべてで使う
+set(SPORA_DSP_SOURCES
+    Source/DSP/SporaEngine.cpp
+    Source/DSP/GrainEngine.cpp
+    Source/DSP/GrainScheduler.cpp
+    Source/DSP/AgeChain.cpp
+    Source/DSP/HazeDiffuser.cpp
+    Source/DSP/FreezeSlots.cpp)
+
 juce_add_console_app(SporaMidiMappingTest PRODUCT_NAME "SporaMidiMappingTest")
 target_sources(SporaMidiMappingTest PRIVATE Tests/MidiMappingTest.cpp)
 target_include_directories(SporaMidiMappingTest PRIVATE Source)
@@ -64,17 +73,12 @@ target_sources(Spora
         Source/UI/Spora/SporaDecoration.cpp
         Source/UI/Spora/PitchIntervalSelector.h
         Source/UI/Spora/PitchIntervalSelector.cpp
-        Source/engine/SporaEngine.cpp
-        Source/engine/GrainEngine.cpp
-        Source/engine/GrainScheduler.cpp
-        Source/engine/AgeChain.cpp
-        Source/engine/HazeDiffuser.cpp
-        Source/engine/FreezeSlots.cpp)
+        ${SPORA_DSP_SOURCES})
 
 target_include_directories(Spora PRIVATE Source)
 
 target_compile_definitions(Spora_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
-target_sources(Spora_Standalone PRIVATE Source/StandaloneApp.cpp Source/StandaloneMidi.cpp Source/StandaloneMidiSettings.cpp)
+target_sources(Spora_Standalone PRIVATE Source/Standalone/StandaloneApp.cpp Source/Standalone/StandaloneMidi.cpp Source/Standalone/StandaloneMidiSettings.cpp)
 target_include_directories(Spora_Standalone PRIVATE Source)
 
 target_compile_definitions(Spora
@@ -98,12 +102,7 @@ juce_add_console_app(SporaSelfTest PRODUCT_NAME "SporaSelfTest")
 target_sources(SporaSelfTest
     PRIVATE
         Tests/SelfTest.cpp
-        Source/engine/SporaEngine.cpp
-        Source/engine/GrainEngine.cpp
-        Source/engine/GrainScheduler.cpp
-        Source/engine/AgeChain.cpp
-        Source/engine/HazeDiffuser.cpp
-        Source/engine/FreezeSlots.cpp)
+        ${SPORA_DSP_SOURCES})
 
 target_include_directories(SporaSelfTest PRIVATE Source)
 
@@ -126,12 +125,7 @@ juce_add_console_app(SporaValidationTest PRODUCT_NAME "SporaValidationTest")
 target_sources(SporaValidationTest
     PRIVATE
         Tests/ValidationTest.cpp
-        Source/engine/SporaEngine.cpp
-        Source/engine/GrainEngine.cpp
-        Source/engine/GrainScheduler.cpp
-        Source/engine/AgeChain.cpp
-        Source/engine/HazeDiffuser.cpp
-        Source/engine/FreezeSlots.cpp)
+        ${SPORA_DSP_SOURCES})
 
 target_include_directories(SporaValidationTest PRIVATE Source)
 
@@ -154,12 +148,7 @@ juce_add_console_app(SporaFreezeMuteProbe PRODUCT_NAME "SporaFreezeMuteProbe")
 target_sources(SporaFreezeMuteProbe
     PRIVATE
         Tests/FreezeMuteProbe.cpp
-        Source/engine/SporaEngine.cpp
-        Source/engine/GrainEngine.cpp
-        Source/engine/GrainScheduler.cpp
-        Source/engine/AgeChain.cpp
-        Source/engine/HazeDiffuser.cpp
-        Source/engine/FreezeSlots.cpp)
+        ${SPORA_DSP_SOURCES})
 target_include_directories(SporaFreezeMuteProbe PRIVATE Source)
 target_compile_definitions(SporaFreezeMuteProbe
     PRIVATE
@@ -182,12 +171,7 @@ target_sources(SporaGoldenRender
         Tests/GoldenRender.cpp
         Source/PluginProcessor.cpp
         Source/PresetManager.cpp
-        Source/engine/SporaEngine.cpp
-        Source/engine/GrainEngine.cpp
-        Source/engine/GrainScheduler.cpp
-        Source/engine/AgeChain.cpp
-        Source/engine/HazeDiffuser.cpp
-        Source/engine/FreezeSlots.cpp)
+        ${SPORA_DSP_SOURCES})
 target_include_directories(SporaGoldenRender PRIVATE Source)
 target_compile_definitions(SporaGoldenRender
     PRIVATE
@@ -211,20 +195,15 @@ target_sources(SporaProcessorTest
     PRIVATE
         Tests/ProcessorTest.cpp
         Tests/StandaloneMidiTest.cpp
-        Source/StandaloneMidi.cpp
-        Source/StandaloneMidiSettings.cpp
+        Source/Standalone/StandaloneMidi.cpp
+        Source/Standalone/StandaloneMidiSettings.cpp
         Source/PluginProcessor.cpp
         Source/PresetManager.cpp
         # StandaloneMidiTest builds a real MidiMappingPanel, which now styles
         # itself with the shared LookAndFeel. The editor is still excluded from
         # this target by SPORA_HEADLESS_PROCESSOR_TEST.
         Source/UI/LookAndFeel/ElectronicaLookAndFeel.cpp
-        Source/engine/SporaEngine.cpp
-        Source/engine/GrainEngine.cpp
-        Source/engine/GrainScheduler.cpp
-        Source/engine/AgeChain.cpp
-        Source/engine/HazeDiffuser.cpp
-        Source/engine/FreezeSlots.cpp)
+        ${SPORA_DSP_SOURCES})
 
 target_include_directories(SporaProcessorTest PRIVATE Source)
 

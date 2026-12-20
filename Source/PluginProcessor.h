@@ -5,7 +5,7 @@
 #include "Meters.h"
 #include "PresetManager.h"
 #include "TailPolicy.h"
-#include "engine/SporaEngine.h"
+#include "DSP/SporaEngine.h"
 
 //==============================================================================
 // Thin wrapper: APVTS<->Engine bridge, bus layout, state, meters (PLAN §2.0).

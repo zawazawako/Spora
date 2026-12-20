@@ -10,7 +10,7 @@
 #include <memory>
 #include <vector>
 
-#include "engine/SporaEngine.h"
+#include "DSP/SporaEngine.h"
 #include "TailPolicy.h"
 
 using spora::SporaEngine;

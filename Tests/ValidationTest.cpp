@@ -15,7 +15,7 @@
  #include <malloc.h>
 #endif
 
-#include "engine/SporaEngine.h"
+#include "DSP/SporaEngine.h"
 
 namespace
 {

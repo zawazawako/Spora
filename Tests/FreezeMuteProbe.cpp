@@ -31,7 +31,7 @@
 #include <memory>
 #include <vector>
 
-#include "engine/SporaEngine.h"
+#include "DSP/SporaEngine.h"
 
 using spora::SporaEngine;
 using spora::ParamDesc;

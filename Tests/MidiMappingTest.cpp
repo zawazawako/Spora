@@ -1,4 +1,4 @@
-#include "MidiMapping.h"
+#include "Standalone/MidiMapping.h"
 #include <juce_core/juce_core.h>
 #include <cstdio>
 int failures = 0;
