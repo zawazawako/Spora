@@ -102,19 +102,6 @@ static const char* const inputSourceChoices[] =
     "Auto", "Input 1", "Input 2", "Stereo 1+2"
 };
 
-// Release (PLAN §3.12, direction 0711_1 §2, adaptive-threshold amendment
-// 2026-07-11): fixed absolute open/close thresholds could not close on a raised
-// noise floor and could not open on a quiet performance peak (diagnosed against
-// real-world input). closeThr/openThr are now derived per-sample from a recent-peak
-// follower (capturePeak) and a slow noise-floor follower (captureFloor); these
-// constants are the multipliers/clamp bounds that combine them - see process().
-static constexpr float kCaptureFloorMult  = 3.16f;    // close = floor + 10 dB
-static constexpr float kCapturePeakMult   = 0.02f;    // close = peak - 34 dB
-static constexpr float kCaptureHystMult   = 3.16f;    // open = close + 10 dB
-static constexpr float kCaptureThreshMin  = 0.0001259f; // -78 dBFS floor clamp
-static constexpr float kCaptureThreshMaxAbs      = 0.05f;   // -26 dBFS absolute ceiling
-static constexpr float kCaptureThreshMaxPeakMult = 0.25f;   // or peak - 12 dB, whichever is smaller
-
 static const ParamDesc paramDescs[numParams] =
 {
     { "clock",      "Clock",    ParamDesc::Type::Float, 0.0f, 1.0f, 0.5f },
@@ -233,26 +220,7 @@ void SporaEngine::prepare (double sampleRate, int maxBlockSize)
     clearRemaining = 0;
     clearCursor = 0;
 
-    // Release: capture-hold envelope/state machine (PLAN §3.12, direction 0711_1).
-    envAttackCoeff  = (float) (1.0 - std::exp (-1.0 / (0.002 * sr)));   // 2 ms attack
-    // Detection must beat the grain bridge (direction 0712_1 measurement): grains
-    // fired at the moment the input stops keep sounding for ~L (~130 ms at low blur),
-    // so Held must engage inside that window or a one-shot dip appears between "input
-    // gone" and "hold resumed" (measured -43 dBFS for one 100 ms window with the old
-    // 50 ms release + 120 ms confirm). 30 ms + 50 ms lands the rewind at ~80-90 ms.
-    envReleaseCoeff = (float) (1.0 - std::exp (-1.0 / (0.030 * sr)));   // 30 ms release
-    closeStreakSamples = (int) (0.050 * sr);                            // 50 ms close-confirm
-    rewindSamples      = (int) (0.030 * sr);                            // 30 ms rewind margin
-
-    // Adaptive open/close thresholds (2026-07-11 amendment): peak decays over 3 s;
-    // the noise floor tracks down fast (50 ms) and up very slowly (10 s), so a
-    // transient cannot drag the floor - and hence the close threshold - upward.
-    peakDecayCoeff = (float) std::exp (-1.0 / (3.0 * sr));
-    floorFastCoeff = (float) (1.0 - std::exp (-1.0 / (0.050 * sr)));
-    // Rise time constant 2 s (was 10 s): the gate should adapt to a new noise floor
-    // within a couple of seconds of exposure. Closing mid-performance is prevented
-    // by the peak-relative upper bound on closeThr, not by making this slow.
-    floorSlowCoeff = (float) (1.0 - std::exp (-1.0 / (2.0 * sr)));
+    captureHold.prepare (sr);
 
     // Public Decay is an effect amount: 0 is exact bypass, 1 is the shortest
     // lifetime. The historical DSP curve is retained by mapping through retention.
@@ -268,8 +236,7 @@ void SporaEngine::prepare (double sampleRate, int maxBlockSize)
 
     freezeMaintenanceCountdown.fill (-1);
     freezeMaintenanceLengthSamples = juce::jmax (16, (int) (0.250 * sr));
-    resetHoldState();
-    lastLoudAgeGateSamples = (juce::int64) (4.0 * sr);
+    captureHold.reset (ring.writeIndex());
 
     updateSyncPeriod();   // establish initial Sync/Free period state (direction 0710_3 §2)
 
@@ -308,7 +275,7 @@ void SporaEngine::reset()
     feedPath.clearDcBlocker();
     feedPath.resetWatchdog();
 
-    resetHoldState();
+    captureHold.reset (ring.writeIndex());
     freezeMaintenanceCountdown.fill (-1);
 
     panicFadeRemaining = 0;
@@ -318,21 +285,6 @@ void SporaEngine::reset()
 }
 
 // 入力が止まったとき、直前の音を保持する機能の状態を全て初期状態に戻す。
-// prepare、reset、Panic から呼ぶ。Freeze の状態には触らない
-void SporaEngine::resetHoldState() noexcept
-{
-    captureState = CaptureState::active;
-    captureEnv = 0.0f;
-    capturePeak = 0.0f;
-    captureFloor = 0.0f;
-    closeStreak = 0;
-    lastLoudIdx = ring.writeIndex();
-    holdElapsed = 0;
-    holdGain = 1.0f;
-    // 弾く前に保持が始まらないよう、最後に弾いてから 10 秒たったことにする
-    lastLoudAge = static_cast<juce::int64> (10.0 * sr);
-}
-
 void SporaEngine::panic()
 {
     panicPending.store (true, std::memory_order_release);
@@ -383,7 +335,7 @@ void SporaEngine::recoverAfterPause() noexcept
     feedReturn = 0.0f;
     feedPath.clearDcBlocker();
 
-    resetHoldState();
+    captureHold.reset (ring.writeIndex());
 }
 
 void SporaEngine::setParameter (int index, float normalized)
@@ -463,22 +415,8 @@ void SporaEngine::setParameter (int index, float normalized)
             }
             break;
 
-        // Release (PLAN §3.12, direction 0711_1 §1): hold time = 0.25 * 240^r seconds,
-        // r >= 0.99 means infinite hold. Recomputed only when the parameter actually
-        // changes (mirrors the pDecay case above: std::pow must not run every block).
         case pRelease:
-            if (plain != lastReleaseForHold)
-            {
-                lastReleaseForHold = plain;
-                holdInfinite = plain >= 0.99f;
-                holdTimeSamples = holdInfinite
-                    ? (juce::int64) 0
-                    : (juce::int64) (0.25 * std::pow (240.0, (double) plain) * sr);
-                holdDecayMul = holdInfinite
-                    ? 1.0f
-                    : std::exp (-6.907755f / (float) juce::jmax ((juce::int64) 1,
-                                                                 holdTimeSamples));
-            }
+            captureHold.setRelease (plain);
             break;
 
         default: break;   // pitch/spread are read at fire time (PLAN §3.4: next fire)
@@ -587,7 +525,7 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
     // ring must not be selected again. Freeze slots remain independent and continue
     // normally (direction 0730_1).
     const bool liveSourceAllowed = ! (plainValue[pRelease] > 0.0f
-                                      && captureState == CaptureState::expired);
+                                      && captureHold.state() == CaptureHold::State::expired);
     if (! liveSourceAllowed && numActiveSlots == 0)
         return 0;
 
@@ -667,7 +605,7 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
         // recorded right as Held was entered, which is what caused the "pulsing"
         // complaint). Freeze playback heads advance at 1/sample (direction 0730_1).
         const double headVel = (selectedSlotIdx < 0 && sourceBuf == &ring
-                                && captureState == CaptureState::held) ? 0.0 : 1.0;
+                                && captureHold.state() == CaptureHold::State::held) ? 0.0 : 1.0;
         const double len = selectedSlotIdx >= 0
             ? (double) freezeSlots.loopLengthSamplesTotal()
             : bufferLen;
@@ -779,8 +717,8 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
         // Release Held gain is accumulated monotonically per sample. Raising the
         // knob can slow future decay but can never increase this value and resurrect
         // an already-faded tail (direction 0730_1).
-        if (selectedSlotIdx < 0 && captureState == CaptureState::held)
-            amp *= holdGain;
+        if (selectedSlotIdx < 0 && captureHold.state() == CaptureHold::State::held)
+            amp *= captureHold.gain();
 
         // Freeze OFF fade-out amplitude (PLAN §3.7, direction 0712_1 §2): computed
         // above at source-selection time (1.0 when the source isn't a fading slot).
@@ -828,7 +766,7 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
         feedReturn = 0.0f;
         feedPath.clearDcBlocker();
 
-        resetHoldState();
+        captureHold.reset (ring.writeIndex());
         freezeMaintenanceCountdown.fill (-1);
     }
 
@@ -909,149 +847,29 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
         const float dryR = std::isfinite (gainedR) ? gainedR : 0.0f;
         const float inputMono = 0.5f * (dryL + dryR);
 
-        // Release: capture-hold envelope + state machine (PLAN §3.12, direction
-        // 0711_1 §2/§3). Tracks the pre-feed input (so feed-driven signal cannot hold
-        // the gate open indefinitely). Active->Held rewinds the write head once so the
-        // held material is the sounding tail, not the decayed-to-silence one; Held
-        // suppresses ring writes entirely (the head must not move); Expired resumes
-        // writing (silence flows in and the cloud dies out naturally, matching
-        // pre-0711_1 behaviour).
-        // Envelope + last-loud marker are tracked regardless of the release value
-        // (diagnosis 2026-07-11): they must already be correct at the moment the user
-        // *raises* the knob. Last-loud marking uses the instantaneous |input|, not the
-        // envelope: the 50 ms release makes captureEnv linger ~160 ms past the real
-        // end of the material, so an envelope-based marker (plus the +30 ms rewind
-        // margin) parks the held head inside silence and low-blur grains (reading
-        // only ~100 ms behind the head) never reach the material at all. The envelope
-        // drives the open/close state transitions only.
-        const float absIn = std::abs (inputMono);
-        const float envCoeff = absIn > captureEnv ? envAttackCoeff : envReleaseCoeff;
-        captureEnv += envCoeff * (absIn - captureEnv);
-
-        // Signal-adaptive open/close thresholds (2026-07-11 amendment, PLAN §3.12):
-        // fixed absolute thresholds could not close on a raised noise floor and could
-        // not open on a quiet performance peak. Tracked unconditionally, same cadence
-        // as captureEnv above, entirely per-sample multiplies/compares (no pow/exp).
-        capturePeak = juce::jmax (absIn, capturePeak * peakDecayCoeff);
-        // The floor follower must feed on the *envelope*, not |x|: any oscillating
-        // signal passes near zero every cycle, so a min-tracker on |x| gets dragged
-        // to ~0 and the floor term never contributes (measured: -42 dBFS noise still
-        // failed to close). captureEnv's 50 ms release never dips between cycles, so
-        // it represents the sustained level the floor should adapt to.
-        const float floorCoeff = captureEnv < captureFloor ? floorFastCoeff : floorSlowCoeff;
-        captureFloor += floorCoeff * (captureEnv - captureFloor);
-
-        // closeThr = max(floor + 10 dB, peak - 34 dB), clamped to [-78 dBFS, min(-26
-        // dBFS, peak - 12 dB)] so the gate cannot close mid-performance. The upper
-        // clamp is applied first; the final max() with kCaptureThreshMin is applied
-        // last so it always wins even when peak - 12 dB is still below -78 dBFS
-        // (nothing has been played yet).
-        float closeThr = juce::jmax (captureFloor * kCaptureFloorMult, capturePeak * kCapturePeakMult);
-        const float closeThrUpperBound = juce::jmin (kCaptureThreshMaxAbs, capturePeak * kCaptureThreshMaxPeakMult);
-        closeThr = juce::jmin (closeThr, closeThrUpperBound);
-        closeThr = juce::jmax (closeThr, kCaptureThreshMin);
-        const float openThr = closeThr * kCaptureHystMult;   // +10 dB hysteresis
-
-        if (absIn > openThr && (captureState == CaptureState::active || ! releaseEnabled))
-            lastLoudIdx = ring.writeIndex();
-
-        // Revival gate input (PLAN §3.12 amendment, direction 0712_1 §3): tracked
-        // unconditionally, same cadence/condition-free as lastLoudIdx's marker is
-        // meant to be current at the moment the user raises Release. Instantaneous
-        // |input|, not the envelope, for the same reason lastLoudIdx above uses it.
-        if (absIn > openThr)
-            lastLoudAge = 0;
-        else
-            ++lastLoudAge;
-
-        bool writeAllowed = true;
-        if (releaseEnabled)
+        // Release: 入力が止まったら、直前に鳴っていた音をリングに残す
+        const auto holdEvent = captureHold.process (inputMono, ring.writeIndex(), releaseEnabled);
+        if (holdEvent == CaptureHold::Event::enteredHeld)
         {
-            switch (captureState)
-            {
-                case CaptureState::active:
+            ring.setWriteIndex (ring.wrap (captureHold.rewindIndex()));
 
-                    if (captureEnv < closeThr)
-                    {
-                        if (++closeStreak >= closeStreakSamples)
-                        {
-                            // Revival gate (PLAN §3.12 amendment, direction 0712_1
-                            // §3): only actually enter Held if the last loud sample
-                            // was recent (<= 4 s). This is what stops "raise Release
-                            // after minutes of silence" from rewinding to stale
-                            // material - if the gate fails, do nothing (stay Active,
-                            // keep writing) rather than get stuck retrying every
-                            // sample; closeStreak resets either way.
-                            if (lastLoudAge <= lastLoudAgeGateSamples)
-                            {
-                                captureState = CaptureState::held;
-                                ring.setWriteIndex (ring.wrap (lastLoudIdx + rewindSamples));
-                                holdElapsed = 0;
-                                holdGain = 1.0f;
-
-                                // Kick-start (direction 0712_1 measurement): between
-                                // the last pre-stop grain's Hann tail dying and the
-                                // next scheduled grain reaching audible level there
-                                // is a ~100 ms energy hole at low blur, independent
-                                // of how fast the close is detected (measured as an
-                                // identical -43 dBFS dip across detection-timing
-                                // variants). Fire one sustained-density's worth of
-                                // grains immediately so the hold takes over the
-                                // sound without a gap.
-                                fireGrains (juce::jlimit (1, 8,
-                                    (int) std::ceil (sched.sustainedDensity())));
-                            }
-                            closeStreak = 0;
-                        }
-                    }
-                    else
-                    {
-                        closeStreak = 0;
-                    }
-                    break;
-
-                case CaptureState::held:
-                    if (captureEnv > openThr)
-                    {
-                        captureState = CaptureState::active;
-                        closeStreak = 0;
-                    }
-                    else if (! holdInfinite && ++holdElapsed >= holdTimeSamples)
-                    {
-                        captureState = CaptureState::expired;
-                        holdGain = 0.0f;
-                        grains.killSource (&ring);
-                    }
-                    else if (! holdInfinite)
-                        holdGain *= holdDecayMul;
-                    break;
-
-                case CaptureState::expired:
-                    if (captureEnv > openThr)
-                    {
-                        captureState = CaptureState::active;
-                        closeStreak = 0;
-                    }
-                    break;
-            }
-
-            writeAllowed = (captureState != CaptureState::held);
+            // Kick-start (direction 0712_1 measurement): between
+            // the last pre-stop grain's Hann tail dying and the
+            // next scheduled grain reaching audible level there
+            // is a ~100 ms energy hole at low blur, independent
+            // of how fast the close is detected (measured as an
+            // identical -43 dBFS dip across detection-timing
+            // variants). Fire one sustained-density's worth of
+            // grains immediately so the hold takes over the
+            // sound without a gap.
+            fireGrains (juce::jlimit (1, 8,
+                (int) std::ceil (sched.sustainedDensity())));
         }
-        else
+        else if (holdEvent == CaptureHold::Event::expired)
         {
-            // Release off writes normally, but the latch still follows genuinely new
-            // input. Raising the knob during silence therefore cannot revive an old
-            // tail; only a new input crossing opens it again (direction 0730_1).
-            if (captureEnv > openThr)
-            {
-                captureState = CaptureState::active;
-                closeStreak = 0;
-            }
-            else
-            {
-                captureState = CaptureState::expired;
-            }
+            grains.killSource (&ring);
         }
+        const bool writeAllowed = captureHold.state() != CaptureHold::State::held;
 
         // capture: mono sum + one-sample-delayed feed return (PLAN §3.6, direction
         // 0709_3 §3). Suppressed entirely while Held (PLAN §3.12 §2: the write head

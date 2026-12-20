@@ -10,6 +10,7 @@
 #include "HazeDiffuser.h"
 #include "FeedPath.h"
 #include "FreezeSlots.h"
+#include "CaptureHold.h"
 #include "SporaParams.h"
 
 namespace spora
@@ -57,9 +58,9 @@ public:
     // Release capture-hold observation hooks (self-test/diagnostic use only): plain
     // reads of the state machine, safe to call from the harness between blocks.
     // 0 = active, 1 = held, 2 = expired.
-    int getCaptureStateDebug() const noexcept      { return (int) captureState; }
+    int getCaptureStateDebug() const noexcept      { return (int) captureHold.state(); }
     int getRingWriteIndexDebug() const noexcept    { return ring.writeIndex(); }
-    int getLastLoudIdxDebug() const noexcept       { return lastLoudIdx; }
+    int getLastLoudIdxDebug() const noexcept       { return captureHold.lastLoudIndex(); }
     int getFreezeHeadDebug (int slot) const noexcept { return freezeSlots.headIndex (slot); }
 
 private:
@@ -75,7 +76,6 @@ private:
     // setHostTempo().
     void updateSyncPeriod() noexcept;
 
-    void resetHoldState() noexcept;
     bool isFreezeOn (int slot) const noexcept;
 
     double sr = 48000.0;
@@ -97,6 +97,7 @@ private:
                                  // between grain synthesis and AgeChain (see process())
     AgeChain       ageChain;
     FeedPath       feedPath;
+    CaptureHold    captureHold;
     juce::Random   rng { 0x51023a };            // engine-owned, audio thread only (PLAN §3.2)
 
     // wow: shared sine LFO driving the granular read-position offset (PLAN §3.5,
@@ -140,56 +141,6 @@ private:
     // 125 ms for each ON slot, hence at most two maintenance voices per slot.
     std::array<int, FreezeSlots::numSlots> freezeMaintenanceCountdown {};
     int freezeMaintenanceLengthSamples = 1;
-
-    // Release: input-stop capture-hold state machine (PLAN §3.12, direction 0711_1;
-    // adaptive thresholds added 2026-07-11). Tracks the *pre-feed* input's envelope
-    // (one-pole |inputMono| follower, attack 2 ms / release 50 ms, coefficients
-    // computed once in prepare()) and gates ring-buffer writes so grains keep
-    // reading the last-heard material once the input stops, instead of reading into
-    // freshly-recorded near-silence. release == 0 keeps writes/audio behaviour
-    // identical to before 0711_1, while the internal latch still follows new input
-    // so a later knob raise cannot revive an ended sound (direction 0730_1).
-    enum class CaptureState { active, held, expired };
-    CaptureState captureState = CaptureState::active;
-    float       captureEnv = 0.0f;          // one-pole |inputMono| follower
-    float       envAttackCoeff = 0.0f;      // 2 ms attack, prepare()-computed
-    float       envReleaseCoeff = 0.0f;     // 50 ms release, prepare()-computed
-
-    // Signal-adaptive open/close thresholds (2026-07-11 fix, PLAN §3.12 amendment):
-    // fixed absolute thresholds could not close on a raised noise floor, and could
-    // not open on a quiet performance peak. capturePeak/captureFloor are tracked
-    // unconditionally (same cadence as captureEnv) and combined into per-sample
-    // closeThr/openThr - see process(). All coefficients are prepare()-computed;
-    // the per-sample cost is a handful of multiplies/compares (PLAN §0 rule: no
-    // pow()/exp() in the audio inner loop).
-    float       capturePeak = 0.0f;         // recent-peak follower, ~3 s decay
-    float       peakDecayCoeff = 0.0f;      // exp(-1/(3.0*sr)), prepare()-computed
-    float       captureFloor = 0.0f;        // noise-floor follower, asymmetric one-pole
-    float       floorFastCoeff = 0.0f;      // 50 ms, used when absIn < captureFloor (tracks down fast)
-    float       floorSlowCoeff = 0.0f;      // 10 s, used when absIn > captureFloor (rises slowly)
-
-    int         closeStreak = 0;            // consecutive samples with env < close threshold
-    int         closeStreakSamples = 0;     // 120 ms, prepare()-computed
-    int         lastLoudIdx = 0;            // ring.writeIndex() last seen while env > open (Active only)
-    int         rewindSamples = 0;          // 30 ms rewind margin, prepare()-computed
-
-    // Revival gate (PLAN §3.12 amendment, direction 0712_1 §3): counts samples since
-    // |inputMono| last exceeded openThr, tracked unconditionally (same cadence as
-    // lastLoudIdx above) so a knob nudge minutes into a long silence cannot rewind to
-    // ancient material. Active->Held only proceeds when lastLoudAge is within the
-    // gate; otherwise the machine stays Active (does nothing) and retries on the next
-    // 120 ms close-confirm window. Initialized large in prepare()/reset()/panic() so
-    // a fresh start with no material played yet cannot be mistaken for "recent".
-    juce::int64 lastLoudAge = 0;
-    juce::int64 lastLoudAgeGateSamples = 0; // 4 s, prepare()-computed
-    juce::int64 holdElapsed = 0;            // samples spent in Held (reset to 0 on entering Held)
-    juce::int64 holdTimeSamples = 0;        // Held -> Expired threshold; meaningless when holdInfinite
-    bool        holdInfinite = false;       // release >= 0.99 (PLAN §3.12: infinite hold)
-    float       holdGain = 1.0f;            // monotonic Held gain; never rises on automation
-    float       holdDecayMul = 1.0f;        // reaches -60 dB over holdTimeSamples
-    float       lastReleaseForHold = 0.0f;  // mirrors lastDecayForTau's pattern: matches the release
-                                             // descriptor's default (0.0), so nothing is computed until
-                                             // the parameter actually changes away from "off"
 
     juce::int64 grainsFromSlots = 0;   // harness observation: grains sourced from a slot
 

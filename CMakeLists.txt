@@ -20,7 +20,8 @@ set(SPORA_DSP_SOURCES
     Source/DSP/AgeChain.cpp
     Source/DSP/HazeDiffuser.cpp
     Source/DSP/FreezeSlots.cpp
-    Source/DSP/FeedPath.cpp)
+    Source/DSP/FeedPath.cpp
+    Source/DSP/CaptureHold.cpp)
 
 juce_add_console_app(SporaMidiMappingTest PRODUCT_NAME "SporaMidiMappingTest")
 target_sources(SporaMidiMappingTest PRIVATE Tests/MidiMappingTest.cpp)
