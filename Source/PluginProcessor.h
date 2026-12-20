@@ -29,16 +29,13 @@ struct Meters
 
 } // namespace spora
 
-//==============================================================================
-// Thin wrapper: APVTS<->Engine bridge, bus layout, state, meters (PLAN §2.0).
-// No DSP logic lives here.
+// JUCE ラッパー。APVTS と SporaEngine の橋渡し、入力ルーティング、状態保存、メーターを担う
 class SporaAudioProcessor final : public juce::AudioProcessor
 {
 public:
     SporaAudioProcessor();
     ~SporaAudioProcessor() override = default;
 
-    //==============================================================================
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
 
@@ -49,7 +46,6 @@ public:
 
     void reset() override;
 
-    //==============================================================================
     juce::AudioProcessorEditor* createEditor() override;
    #if defined (SPORA_HEADLESS_PROCESSOR_TEST)
     bool hasEditor() const override                        { return false; }
@@ -57,7 +53,6 @@ public:
     bool hasEditor() const override                        { return true; }
    #endif
 
-    //==============================================================================
     const juce::String getName() const override            { return JucePlugin_Name; }
 
     bool acceptsMidi() const override                      { return true; }
@@ -68,20 +63,16 @@ public:
     // JUCE の VST3 ラッパーは、これを kInfiniteTail に変える
     double getTailLengthSeconds() const override           { return std::numeric_limits<double>::infinity(); }
 
-    //==============================================================================
     int getNumPrograms() override                          { return 1; }
     int getCurrentProgram() override                       { return 0; }
     void setCurrentProgram (int) override                  {}
     const juce::String getProgramName (int index) override { return index == 0 ? "Default" : juce::String {}; }
     void changeProgramName (int, const juce::String&) override {}
 
-    //==============================================================================
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
-    //==============================================================================
-    // Control entry point (GUI/MIDI message thread), never the audio callback.
-    // Host parameter notifications happen here; Engine receives only an atomic flag.
+    // GUI や MIDI からメッセージスレッドで呼ぶ Panic 入口。オーディオスレッドからは呼ばない
     void requestPanic();
     uint64_t getStateRevision() const noexcept { return stateRevision.load() + presetManager.getRevision(); }
 

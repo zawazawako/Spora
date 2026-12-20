@@ -4,7 +4,7 @@
  #include "UI/Spora/SporaPalette.h"
 #endif
 
-//==============================================================================
+// パラメータ値のポインタをキャッシュする
 SporaAudioProcessor::SporaAudioProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
@@ -18,7 +18,7 @@ SporaAudioProcessor::SporaAudioProcessor()
         paramValues[static_cast<size_t> (i)] = apvts.getRawParameterValue (descs[i].id);
 }
 
-//==============================================================================
+// ホストへ Freeze OFF を通知し、エンジンへ Panic フラグを立てる
 void SporaAudioProcessor::requestPanic()
 {
     jassert (juce::MessageManager::getInstance()->isThisTheMessageThread());
@@ -33,6 +33,7 @@ void SporaAudioProcessor::requestPanic()
     panicRequested.store (true, std::memory_order_release);
 }
 
+// 再生開始前にエンジンと入力ルーティングのスムーザーを初期化する
 void SporaAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     engine.prepare (sampleRate, samplesPerBlock);
@@ -61,6 +62,7 @@ void SporaAudioProcessor::releaseResources()
 {
 }
 
+// モノラル・ステレオの入出力レイアウトを受け入れる
 bool SporaAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto in  = layouts.getMainInputChannelSet();
@@ -74,6 +76,7 @@ bool SporaAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) co
     return true;
 }
 
+// 現在の入力ソース設定を読み取る
 SporaAudioProcessor::InputSource SporaAudioProcessor::getInputSource() const noexcept
 {
     const int index = juce::jlimit (
@@ -82,6 +85,7 @@ SporaAudioProcessor::InputSource SporaAudioProcessor::getInputSource() const noe
     return static_cast<InputSource> (index);
 }
 
+// 入力ソース設定に応じて 2×2 ルーティング行列の目標値を決める
 void SporaAudioProcessor::setInputRouteTarget (InputSource source,
                                                 int numInputChannels) noexcept
 {
@@ -112,6 +116,7 @@ void SporaAudioProcessor::setInputRouteTarget (InputSource source,
     routeRR.setTargetValue (rr);
 }
 
+// 入力チャンネルを選択し、20 ms の平滑化つきで L/R へ振り分ける
 void SporaAudioProcessor::routeInput (juce::AudioBuffer<float>& buffer,
                                       int numInputChannels,
                                       int numOutputChannels,
@@ -123,6 +128,7 @@ void SporaAudioProcessor::routeInput (juce::AudioBuffer<float>& buffer,
                              && juce::PluginHostType::getPluginLoadedAs()
                                   == wrapperType_Standalone;
 
+    // Standalone の Auto モード: もう一方の入力が +6 dB 以上大きければ切り替える
     if (standaloneAuto)
     {
         if (autoHoldRemaining > 0)
@@ -166,6 +172,7 @@ void SporaAudioProcessor::routeInput (juce::AudioBuffer<float>& buffer,
     }
 }
 
+// 1 ブロック分の入出力とパラメータ更新を行い、SporaEngine を呼ぶ
 void SporaAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
                                         juce::MidiBuffer& midiMessages)
 {
@@ -178,12 +185,13 @@ void SporaAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     for (int i = numIn; i < numOut; ++i)
         buffer.clear (i, 0, numSamples);
 
-    // mono in -> stereo out: duplicate so the engine sees a symmetric buffer
+    // モノラル入力・ステレオ出力のときは、エンジンが左右対称に受け取れるよう複製する
     if (numIn == 1 && numOut == 2)
         buffer.copyFrom (1, 0, buffer, 0, 0, numSamples);
 
     routeInput (buffer, numIn, numOut, numSamples);
 
+    // 入力メーターの更新
     const float inputPeakL = buffer.getMagnitude (0, 0, numSamples);
     const float inputPeakR = numOut > 1
                                ? buffer.getMagnitude (1, 0, numSamples)
@@ -193,10 +201,7 @@ void SporaAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     if (panicRequested.exchange (false, std::memory_order_acquire))
         engine.panic();
 
-    // Host tempo (PLAN §2.0 / §3.2, direction 0710_3 §2): PlayHead access must stay in
-    // the wrapper since SporaEngine may not depend on juce_audio_processors. Only the
-    // plain BPM double crosses the boundary; 0 means "not available", in which case
-    // the engine falls back to the `bpm` parameter when clockSync = Sync.
+    // ホストのテンポ取得。SporaEngine は PlayHead を知らないので BPM だけ渡す
     double hostBpm = 0.0;
     if (auto* currentPlayHead = getPlayHead())
     {
@@ -208,6 +213,7 @@ void SporaAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     }
     engine.setHostTempo (hostBpm);
 
+    // 全パラメータを正規化値でエンジンへ渡す
     int count = 0;
     const auto* descs = spora::SporaEngine::getParamDescs (count);
     for (int i = 0; i < count; ++i)
@@ -238,6 +244,7 @@ void SporaAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
     engine.process (buffer, midiMessages);
 
+    // 出力メーターとクリップ検出の更新
     const float peakL = buffer.getMagnitude (0, 0, numSamples);
     const float peakR = numOut > 1 ? buffer.getMagnitude (1, 0, numSamples) : peakL;
     meters.updatePeak (meters.outPeakL, peakL);
@@ -246,25 +253,24 @@ void SporaAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
         meters.clip.store (true, std::memory_order_relaxed);
 }
 
+// ホストからのリセット通知を記録し、次の processBlock で残留音を消す
 void SporaAudioProcessor::reset()
 {
     hostResetSeen.store (true);
 }
 
-//==============================================================================
+// エディタを生成する。共有コンポーネントがコンストラクタでパレットを読むので先に適用する
 juce::AudioProcessorEditor* SporaAudioProcessor::createEditor()
 {
    #if defined (SPORA_HEADLESS_PROCESSOR_TEST)
     return nullptr;
    #else
-    // The shared LookAndFeel and components read the palette in their
-    // constructors, so Spora's has to be installed before the editor exists.
     spora::ui::installSporaPalette();
     return new SporaAudioProcessorEditor (*this);
    #endif
 }
 
-//==============================================================================
+// 現在のパラメータ状態を XML バイナリとしてホストへ書き出す
 void SporaAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = spora::copyHostParameterState (apvts);
@@ -272,6 +278,7 @@ void SporaAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         copyXmlToBinary (*xml, destData);
 }
 
+// ホストから受け取った XML バイナリをパラメータ状態へ復元する
 void SporaAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
@@ -283,7 +290,6 @@ void SporaAudioProcessor::setStateInformation (const void* data, int sizeInBytes
         }
 }
 
-//==============================================================================
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new SporaAudioProcessor();
