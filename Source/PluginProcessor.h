@@ -1,11 +1,33 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <atomic>
+#include <limits>
 #include "Params.h"
-#include "Meters.h"
 #include "PresetManager.h"
-#include "TailPolicy.h"
 #include "DSP/SporaEngine.h"
+
+namespace spora
+{
+
+// オーディオスレッドから画面へ渡すメーターの値。atomic だけで受け渡す
+struct Meters
+{
+    std::atomic<float> inPeak   { 0.0f };
+    std::atomic<float> outPeakL { 0.0f };
+    std::atomic<float> outPeakR { 0.0f };
+    std::atomic<bool>  clip     { false };
+
+    // オーディオ側はピークを上げるだけにする。下げるのは画面側
+    void updatePeak (std::atomic<float>& slot, float blockPeak) noexcept
+    {
+        float current = slot.load (std::memory_order_relaxed);
+        if (blockPeak > current)
+            slot.store (blockPeak, std::memory_order_relaxed);
+    }
+};
+
+} // namespace spora
 
 //==============================================================================
 // Thin wrapper: APVTS<->Engine bridge, bus layout, state, meters (PLAN §2.0).
@@ -41,7 +63,10 @@ public:
     bool acceptsMidi() const override                      { return true; }
     bool producesMidi() const override                     { return false; }
     bool isMidiEffect() const override                     { return false; }
-    double getTailLengthSeconds() const override           { return spora::reportedTailLengthSeconds(); }
+
+    // Freeze と Release 最大では音が終わらないので、テールは無限と報告する。
+    // JUCE の VST3 ラッパーは、これを kInfiniteTail に変える
+    double getTailLengthSeconds() const override           { return std::numeric_limits<double>::infinity(); }
 
     //==============================================================================
     int getNumPrograms() override                          { return 1; }

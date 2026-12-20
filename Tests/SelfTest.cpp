@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "DSP/SporaEngine.h"
-#include "TailPolicy.h"
 
 using spora::SporaEngine;
 using spora::ParamDesc;
@@ -23,14 +22,6 @@ static void check (bool ok, const char* name, const juce::String& detail)
     std::printf ("[%s] %-42s %s\n", ok ? "PASS" : "FAIL", name, detail.toRawUTF8());
     if (! ok)
         ++failCount;
-}
-
-static void testHostTailPolicy()
-{
-    const auto tail = spora::reportedTailLengthSeconds();
-    check (std::isinf (tail) && tail > 0.0,
-           "Host tail policy is positive infinity",
-           "JUCE VST3 wrapper maps this to kInfiniteTail");
 }
 
 //==============================================================================
@@ -3113,8 +3104,6 @@ int main()
     std::printf ("======================================\n");
 
     diagReleaseScenarios();
-
-    testHostTailPolicy();
 
     testPassthroughUnity();
     testGainStages();

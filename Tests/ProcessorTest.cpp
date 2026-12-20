@@ -107,6 +107,15 @@ static void testBusLayouts()
            "Three-channel input rejected");
 }
 
+static void testHostTailPolicy()
+{
+    SporaAudioProcessor processor;
+    const auto tail = processor.getTailLengthSeconds();
+    check (std::isinf (tail) && tail > 0.0,
+           "Host tail policy is positive infinity",
+           "JUCE VST3 wrapper maps this to kInfiniteTail");
+}
+
 static void testHostBooleanState()
 {
     SporaAudioProcessor processor;
@@ -390,6 +399,7 @@ int main()
     juce::ScopedJuceInitialiser_GUI gui;
     std::printf ("Spora processor validation harness\n======================================\n");
     testBusLayouts();
+    testHostTailPolicy();
     testStateRoundTrip();
     testHostBooleanState();
     testMalformedAndPartialState();
