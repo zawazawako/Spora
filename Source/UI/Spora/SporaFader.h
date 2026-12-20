@@ -30,9 +30,7 @@ public:
         addAndMakeVisible (value);
 
         attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (state, parameterId, bar);
-
-        if (auto* parameter = state.getParameter (parameterId))
-            bar.setDoubleClickReturnValue (true, parameter->convertFrom0to1 (parameter->getDefaultValue()));
+        electronica::resetToDefaultOnDoubleClick (bar, state, parameterId);
     }
 
     void refresh() { value.refresh(); }
