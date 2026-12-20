@@ -1,8 +1,11 @@
 #include "FeedPath.h"
 
+#include <cmath>
+
 namespace spora
 {
 
+// サンプルレートで決まる係数を求めて、状態を消す
 void FeedPath::prepare (double sampleRate, float initialAge) noexcept
 {
     sr = sampleRate;
@@ -12,15 +15,16 @@ void FeedPath::prepare (double sampleRate, float initialAge) noexcept
     primeAge (initialAge);
     reset();
 
-    dcR = (float) std::exp (-2.0 * juce::MathConstants<double>::pi * 20.0 / sr);   // 20 Hz HPF pole
+    dcR = static_cast<float> (std::exp (-2.0 * juce::MathConstants<double>::pi * 20.0 / sr));   // 20 Hz
     clearDcBlocker();
 
-    watchdogRmsCoeff  = (float) (1.0 - std::exp (-1.0 / (0.050 * sr)));   // 50 ms RMS average
-    watchdogDownCoeff = (float) std::exp (-1.0 / (0.010 * sr));           // 10 ms fall
-    watchdogUpCoeff   = (float) std::exp (-1.0 / (0.500 * sr));          // 500 ms recovery
+    watchdogRmsCoeff  = static_cast<float> (1.0 - std::exp (-1.0 / (0.050 * sr)));   // 50 ms
+    watchdogDownCoeff = static_cast<float> (std::exp (-1.0 / (0.010 * sr)));         // 10 ms
+    watchdogUpCoeff   = static_cast<float> (std::exp (-1.0 / (0.500 * sr)));         // 500 ms
     resetWatchdog();
 }
 
+// 軽い Age のローパスの状態を消す。Age の値は残す
 void FeedPath::reset() noexcept
 {
     lpfState = 0.0f;
@@ -39,6 +43,7 @@ void FeedPath::resetWatchdog() noexcept
     watchdogRmsSq = 0.0f;
 }
 
+// ブロックごとに Age から係数の目標を求める。係数は 20 ms かけて移る
 void FeedPath::setAge (float age01) noexcept
 {
     float coeff = 0.0f, loss = 1.0f, mix = 0.0f;
@@ -50,26 +55,28 @@ void FeedPath::setAge (float age01) noexcept
         bypassed = false;
 }
 
+// リングに書く値から、帰還のゲインを決める。平均が -6 dBFS を超えたら 10 ms で 0 へ下げ、
+// 下回ったら 500 ms で 1 へ戻す
 void FeedPath::updateWatchdog (float writeVal) noexcept
 {
-    // 50 ms one-pole average of the squared write value (PLAN §3.6). A true windowed
-    // RMS is not required for a lightweight energy watchdog.
+    // 2 乗の 1 次平均を RMS の代わりに使う。軽い見張りなので、窓つきの RMS までは要らない
     const float x2 = writeVal * writeVal;
     watchdogRmsSq += watchdogRmsCoeff * (x2 - watchdogRmsSq);
     const float rms = std::sqrt (juce::jmax (0.0f, watchdogRmsSq));
 
-    const bool  over   = rms > 0.501f;   // -6 dBFS (PLAN §3.6)
+    const bool  over   = rms > 0.501f;   // -6 dBFS
     const float target = over ? 0.0f : 1.0f;
-    const float coeff  = over ? watchdogDownCoeff : watchdogUpCoeff;   // 10 ms down / 500 ms up
+    const float coeff  = over ? watchdogDownCoeff : watchdogUpCoeff;
     watchdogGain = juce::jlimit (0.0f, 1.0f, target + (watchdogGain - target) * coeff);
 
     if (watchdogGain < watchdogMin)
         watchdogMin = watchdogGain;
 }
 
+// 帰還させる値を求める。軽い Age、DC ブロッカー、Feed のゲイン、ウォッチドッグのゲインの順にかける。
+// smoothedFeedGain は、SporaEngine が Feed の値を曲線で変換して平滑化したもの
 float FeedPath::process (float wetMono, float smoothedFeedGain) noexcept
 {
-    // lightweight generational Age -> DC blocker -> perceptually curved Feed gain.
     const float inserted = processInsert (wetMono);
     const float dcOut = inserted - dcPrevIn + dcR * dcPrevOut;
     dcPrevIn = inserted;
@@ -98,6 +105,7 @@ float FeedPath::processInsert (float x) noexcept
     return y;
 }
 
+// 平滑化せずに Age の値に合わせる
 void FeedPath::primeAge (float age01) noexcept
 {
     float coeff = 0.0f, loss = 1.0f, mix = 0.0f;
@@ -108,6 +116,7 @@ void FeedPath::primeAge (float age01) noexcept
     bypassed = mix <= 0.0f;
 }
 
+// Age から係数の目標を求める。カットオフは 18 kHz から 3.5 kHz まで対数で下げ、1 回りごとに最大 12 % 小さくする
 void FeedPath::computeTargets (float age01, float& coeff, float& loss,
                                float& mix) const noexcept
 {
@@ -115,7 +124,7 @@ void FeedPath::computeTargets (float age01, float& coeff, float& loss,
     const float cutoff = 18000.0f
         * std::pow (3500.0f / 18000.0f, age);
     coeff = std::exp (-2.0f * juce::MathConstants<float>::pi
-                      * cutoff / (float) sr);
+                      * cutoff / static_cast<float> (sr));
     loss = 1.0f - 0.12f * age;
     mix = age;
 }
