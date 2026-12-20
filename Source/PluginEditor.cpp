@@ -689,22 +689,22 @@ void SporaAudioProcessorEditor::setMacroDefaults (bool cloud)
 {
     const char* idA = cloud ? "blur" : "age";
     const char* idB = cloud ? "haze" : "feed";
-    const float valueA = cloud ? 0.4f : 0.25f;
-    const float valueB = cloud ? 0.3f : 0.0f;
 
-    for (const auto& target : { std::pair<const char*, float> { idA, valueA },
-                                std::pair<const char*, float> { idB, valueB } })
+    // 4 つとも 0..1 の Float なので、既定値の 0..1 の値がそのまま実際の値になる
+    float sum = 0.0f;
+    for (const auto* id : { idA, idB })
     {
-        if (auto* parameter = processorRef.apvts.getParameter (target.first))
+        if (auto* parameter = processorRef.apvts.getParameter (id))
         {
+            const auto value = parameter->getDefaultValue();
             parameter->beginChangeGesture();
-            parameter->setValueNotifyingHost (target.second);
+            parameter->setValueNotifyingHost (value);
             parameter->endChangeGesture();
+            sum += value;
         }
     }
 
-    (cloud ? cloudMacro : characterMacro).getSlider().setValue (0.5 * (valueA + valueB),
-                                                                juce::dontSendNotification);
+    (cloud ? cloudMacro : characterMacro).getSlider().setValue (0.5 * sum, juce::dontSendNotification);
 }
 
 //==============================================================================
