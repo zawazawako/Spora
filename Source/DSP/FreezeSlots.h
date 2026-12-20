@@ -59,7 +59,6 @@ public:
 
     void advancePlaybackHeads() noexcept;
 
-    bool isActive (int slotIdx) const noexcept             { return slots[(size_t) slotIdx].state == State::active; }
 
     // Copying is selectable too (direction 0730_2): until its destination buffer is
     // complete, SporaEngine reads the ON-edge-fixed loop directly from the live ring.
