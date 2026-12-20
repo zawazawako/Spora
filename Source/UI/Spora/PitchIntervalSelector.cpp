@@ -72,8 +72,8 @@ void PitchIntervalSelector::resized()
     // Bounded by the height of two rows and by three nodes across, so a narrow
     // or short column scales the whole arrangement instead of breaking it.
     const auto rowCount = nodes.size() == 5 ? 2.0f : 1.0f;
-    const auto byHeight = ((float) area.getHeight() - rowGap * (rowCount - 1.0f)) / rowCount;
-    const auto byWidth = (float) area.getWidth() / 3.0f - 4.0f;
+    const auto byHeight = (static_cast<float> (area.getHeight()) - rowGap * (rowCount - 1.0f)) / rowCount;
+    const auto byWidth = static_cast<float> (area.getWidth()) / 3.0f - 4.0f;
     const auto diameter = juce::jmax (minNodeDiameter,
                                       juce::jmin (maxNodeDiameter, byHeight, byWidth));
 
@@ -94,32 +94,32 @@ void PitchIntervalSelector::resized()
         area.removeFromTop (juce::roundToInt (rowGap));
         auto lower = area.removeFromTop (juce::roundToInt (diameter));
 
-        const auto upperStep = (float) upper.getWidth() / 3.0f;
+        const auto upperStep = static_cast<float> (upper.getWidth()) / 3.0f;
         const std::array<size_t, 3> upperNodes { 0, 2, 4 };
 
         for (size_t column = 0; column < upperNodes.size(); ++column)
             nodes[upperNodes[column]].bounds =
                 juce::Rectangle<float> { diameter, diameter }.withCentre (
-                    { (float) upper.getX() + upperStep * ((float) column + 0.5f),
-                      (float) upper.getCentreY() });
+                    { static_cast<float> (upper.getX()) + upperStep * (static_cast<float> (column) + 0.5f),
+                      static_cast<float> (upper.getCentreY()) });
 
-        const auto lowerStep = (float) lower.getWidth() / 3.0f;
+        const auto lowerStep = static_cast<float> (lower.getWidth()) / 3.0f;
         const std::array<size_t, 2> lowerNodes { 1, 3 };
 
         for (size_t column = 0; column < lowerNodes.size(); ++column)
             nodes[lowerNodes[column]].bounds =
                 juce::Rectangle<float> { diameter, diameter }.withCentre (
-                    { (float) lower.getX() + lowerStep * ((float) column + 1.0f),
-                      (float) lower.getCentreY() });
+                    { static_cast<float> (lower.getX()) + lowerStep * (static_cast<float> (column) + 1.0f),
+                      static_cast<float> (lower.getCentreY()) });
 
         return;
     }
 
-    const auto step = (float) area.getWidth() / (float) nodes.size();
+    const auto step = static_cast<float> (area.getWidth()) / static_cast<float> (nodes.size());
 
     for (size_t i = 0; i < nodes.size(); ++i)
         nodes[i].bounds = juce::Rectangle<float> { diameter, diameter }.withCentre (
-            { (float) area.getX() + step * ((float) i + 0.5f), (float) area.getCentreY() });
+            { static_cast<float> (area.getX()) + step * (static_cast<float> (i) + 0.5f), static_cast<float> (area.getCentreY()) });
 }
 
 void PitchIntervalSelector::paint (juce::Graphics& g)
@@ -135,7 +135,7 @@ void PitchIntervalSelector::paint (juce::Graphics& g)
             continue;
 
         const auto isSelected = node.choiceIndex == selected;
-        const auto isHovered = (int) i == hovered;
+        const auto isHovered = static_cast<int> (i) == hovered;
 
         if (isSelected)
         {
@@ -162,7 +162,7 @@ int PitchIntervalSelector::nodeAt (juce::Point<float> position) const
 {
     for (size_t i = 0; i < nodes.size(); ++i)
         if (nodes[i].bounds.contains (position))
-            return (int) i;
+            return static_cast<int> (i);
 
     return -1;
 }
@@ -171,7 +171,7 @@ void PitchIntervalSelector::mouseDown (const juce::MouseEvent& event)
 {
     const auto index = nodeAt (event.position);
 
-    if (index < 0 || nodes[(size_t) index].choiceIndex == selected)
+    if (index < 0 || nodes[static_cast<size_t> (index)].choiceIndex == selected)
         return;
 
     auto* target = apvts.getParameter (parameter);
@@ -181,7 +181,7 @@ void PitchIntervalSelector::mouseDown (const juce::MouseEvent& event)
 
     target->beginChangeGesture();
     target->setValueNotifyingHost (
-        target->convertTo0to1 ((float) nodes[(size_t) index].choiceIndex));
+        target->convertTo0to1 (static_cast<float> (nodes[static_cast<size_t> (index)].choiceIndex)));
     target->endChangeGesture();
 
     refresh();
