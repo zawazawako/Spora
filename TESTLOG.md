@@ -16,10 +16,18 @@ No change in behaviour. Branches `refactor/structure` (merged into `main`) and
   `FeedPath`, and the Release capture hold into a new `CaptureHold` class.
   Multi-line member functions of `FreezeSlots`, `AgeChain`, `HazeDiffuser` and
   `MidiMappingPanel` moved from the headers into `.cpp` files.
-- Comments: `AgeChain`, `HazeDiffuser`, `FeedPath`, `CaptureHold` and the MIDI
-  mapping core now have Japanese comments. C-style casts in the four DSP
-  modules became `static_cast`. Raw parameter numbers in the MIDI mapping were
-  replaced by `ParamIndex` names.
+- Comments: `AgeChain`, `HazeDiffuser`, `FeedPath`, `CaptureHold`,
+  `RingBuffer`, `GrainScheduler`, `GrainEngine` and the MIDI mapping core now
+  have Japanese comments, with function descriptions above the definitions in
+  the `.cpp` files. C-style casts in these DSP modules became `static_cast`.
+  Raw parameter numbers in the MIDI mapping were replaced by `ParamIndex` names.
+- Removed unused members: `RingBuffer::readLinear` and `readLinearRegion`,
+  `GrainScheduler::periodSamples` and `expectedPerFire`,
+  `FreezeSlots::isActive`, `SporaEngine::maxBlock` and `resetWatchdogStats`,
+  `FeedPath::resetWatchdogMin`.
+- `AgeChain` and `FeedPath` call `reset()` when their fade-out ends instead of
+  repeating the same state clearing. `GrainEngine` sizes its per-slot
+  maintenance counters by `FreezeSlots::numSlots` instead of the literal 3.
 
 Checks (agent), after every commit:
 
@@ -29,7 +37,10 @@ Checks (agent), after every commit:
 - The tail-length check moved from SelfTest to ProcessorTest and now calls
   `getTailLengthSeconds()` on the real processor.
 - Final Release builds of VST3 and Standalone with LTO: only the existing
-  C4458 warning (`playHead` in `PluginProcessor.cpp`).
+  C4458 warning (`playHead` in `PluginProcessor.cpp`). This was for
+  `refactor/structure`; `refactor/dsp-tidy` was checked with the test builds,
+  which compile every changed DSP and MIDI mapping file.
+
 ## Unreleased (after 0.1.0) Release hold time after a sample-rate change: fixed
 
 Date: 2026-12-20
