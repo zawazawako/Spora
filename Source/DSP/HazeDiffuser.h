@@ -22,7 +22,6 @@ class HazeDiffuser
 public:
     void prepare (double sampleRate);
     void reset() noexcept;
-    void clearNetwork() noexcept;
     void primeHaze (float haze01) noexcept;
     void setHaze (float haze01) noexcept;
     void processSample (float& wetL, float& wetR) noexcept;
@@ -82,6 +81,7 @@ private:
         int len = 1;
     };
 
+    void clearNetwork() noexcept;
     void computeCoeffs (float haze01) noexcept;
 
     static constexpr float  kAllpassG      = 0.6f;
