@@ -4,6 +4,7 @@
 namespace spora
 {
 
+// ハン窓の表を作る。確保はここだけで行う
 void GrainEngine::prepare()
 {
     winTable.resize (static_cast<size_t> (windowSize) + 1);
@@ -21,6 +22,8 @@ void GrainEngine::killAll() noexcept
     maintenanceCounts.fill (0);
 }
 
+// source のバッファ全体を読むグレインを止める。
+// 同じリングの一部を読む、コピー中の Freeze のグレインは止めない
 void GrainEngine::killSource (const RingBuffer* source) noexcept
 {
     for (auto& g : pool)
@@ -34,6 +37,7 @@ void GrainEngine::killSource (const RingBuffer* source) noexcept
     }
 }
 
+// 指定したスロットのグレインを、維持用も含めてすべて止める
 void GrainEngine::killSlot (int slot) noexcept
 {
     for (auto& g : pool)
@@ -43,6 +47,7 @@ void GrainEngine::killSlot (int slot) noexcept
     }
 }
 
+// 指定したスロットのグレインのうち、from を読んでいるものの読み先を to に替える
 void GrainEngine::retargetSlot (int slot, const RingBuffer* from, const RingBuffer* to) noexcept
 {
     for (auto& g : pool)
@@ -52,6 +57,7 @@ void GrainEngine::retargetSlot (int slot, const RingBuffer* from, const RingBuff
     }
 }
 
+// 空いている枠にグレインを入れる。空きがなければ false を返す。エラーではない
 bool GrainEngine::spawn (const Grain& g) noexcept
 {
     for (auto& slot : pool)

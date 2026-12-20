@@ -104,7 +104,7 @@ void AgeChain::processSample (float& l, float& r, juce::Random& rng) noexcept
     l = dryL + (processedL - dryL) * wetMix;
     r = dryR + (processedR - dryR) * wetMix;
 
-    // Age が 0 になって平滑化も終わったら、状態を消して素通しにする
+    // Age が 0 になって平滑化も終わったら、状態を消してバイパスする
     if (wetMixSm.getTargetValue() <= 0.0f && ! wetMixSm.isSmoothing())
         reset();
 }

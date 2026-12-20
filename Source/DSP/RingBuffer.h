@@ -34,7 +34,7 @@ public:
     }
 
     // src の start から n サンプルを、同じ位置にコピーする。Freeze のスナップショットを分けてコピーするのに使う。
-    // 2 つのバッファは同じ長さで準備するので、位置をそのまま対応させればよい
+    // 2 つのバッファは同じ長さで確保するので、位置をそのまま対応させればよい
     void copyRangeFrom (const RingBuffer& src, int start, int n) noexcept
     {
         int idx = wrap (start);

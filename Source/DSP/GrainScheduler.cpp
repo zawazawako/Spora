@@ -35,6 +35,8 @@ void GrainScheduler::setBlur (float blur01)
     recompute();
 }
 
+// BPM に同期するときの周期。0 より大きければ Clock のつまみの代わりに使い、0 なら Clock に戻す。
+// Blur による長さ、数、散らばり、揺らぎは、同期のときもこの T に対して同じようにかかる
 void GrainScheduler::setSyncPeriodMs (double periodMsOrZero) noexcept
 {
     if (syncPeriodMs == periodMsOrZero)
@@ -43,7 +45,7 @@ void GrainScheduler::setSyncPeriodMs (double periodMsOrZero) noexcept
     recompute();
 }
 
-// Clock、Blur、同期の周期から、T、グレインの長さ、散らばり、E、揺らぎ、間隔を求める
+// Clock と Blur と同期の周期から、グレインを出す間隔や長さを求め直す。T は 2000 ms × (62.5 / 2000)^Clock
 void GrainScheduler::recompute() noexcept
 {
     // 同期のときは、SporaEngine が Div、BPM、ホストのテンポから求めた周期を使う。
@@ -63,7 +65,7 @@ void GrainScheduler::recompute() noexcept
     fireInterval = period / juce::jmax (1.0e-6, static_cast<double> (expected));
 }
 
-// 1 サンプル進める。間隔が来たらグレインを 1 個出し、次の間隔を決める。
+// 1 サンプル進める。間隔が来たら 1 を返してグレインを 1 個出させ、次の間隔を決める。出さないときは 0 を返す。
 // E の小数の部分は、余分なグレインを確率で出すのではなく、間隔 T/E に含める
 int GrainScheduler::tick (juce::Random& rng) noexcept
 {

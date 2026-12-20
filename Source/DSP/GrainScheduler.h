@@ -16,17 +16,13 @@ public:
     void prepare (double sampleRate);
     void reset();
 
-    void setClock (float clock01);   // T = 2000 ms × (62.5 / 2000)^clock
+    void setClock (float clock01);
     void setBlur (float blur01);
-
-    // BPM に同期するときの周期。0 より大きければ Clock のつまみの代わりに使い、0 なら Clock に戻す。
-    // Blur による長さ、数、散らばり、揺らぎは、同期のときもこの T に対して同じようにかかる
     void setSyncPeriodMs (double periodMsOrZero) noexcept;
 
     // Clock のランダム化。tick() で、揺らぎのあとに 1 回だけかける。0 なら何もしない
     void setClockRand (float v) noexcept { clockRand = v; }
 
-    // 1 サンプル進める。グレインを 1 個出すときは 1、出さないときは 0 を返す
     int tick (juce::Random& rng) noexcept;
 
     double grainLengthSamples() const noexcept   { return grainLen; }

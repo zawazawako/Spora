@@ -31,11 +31,13 @@ void FeedPath::reset() noexcept
     bypassed = mixSm.getTargetValue() <= 0.0f;
 }
 
+// DC ブロッカーの状態を消す
 void FeedPath::clearDcBlocker() noexcept
 {
     dcPrevIn = dcPrevOut = 0.0f;
 }
 
+// ウォッチドッグのゲインを 1 に戻し、平均と最小値を消す
 void FeedPath::resetWatchdog() noexcept
 {
     watchdogGain = 1.0f;
@@ -59,7 +61,7 @@ void FeedPath::setAge (float age01) noexcept
 // 下回ったら 500 ms で 1 へ戻す
 void FeedPath::updateWatchdog (float writeVal) noexcept
 {
-    // 2 乗の 1 次平均を RMS の代わりに使う。軽い見張りなので、窓つきの RMS までは要らない
+    // 2 乗の 1 次平均を RMS の代わりに使う。簡易なレベルの監視なので、窓つきの RMS までは要らない
     const float x2 = writeVal * writeVal;
     watchdogRmsSq += watchdogRmsCoeff * (x2 - watchdogRmsSq);
     const float rms = std::sqrt (juce::jmax (0.0f, watchdogRmsSq));
@@ -97,7 +99,7 @@ float FeedPath::processInsert (float x) noexcept
     lpfState = x + coeff * (lpfState - x);
     const float y = x + (lpfState * loss - x) * mix;
 
-    // Age が 0 になって平滑化も終わったら、状態を消して素通しにする
+    // Age が 0 になって平滑化も終わったら、状態を消してバイパスする
     if (mixSm.getTargetValue() <= 0.0f && ! mixSm.isSmoothing())
         reset();
     return y;

@@ -20,9 +20,8 @@ void CaptureHold::prepare (double sampleRate) noexcept
 {
     sr = sampleRate;
 
-    // 入力が止まってからの検出を、グレインが鳴り終わるより速くする。
-    // 止まった瞬間に出たグレインは、Blur が小さいときで約 130 ms 鳴る。それより遅く保持に入ると、
-    // 一瞬音が途切れる。リリース 30 ms と確認 50 ms で、書き込み位置を戻すのが約 80〜90 ms 後になる
+    // リリース 30 ms と確認 50 ms で、入力が止まってから約 80〜90 ms 後に保持に入る。
+    // Blur が小さいときのグレインは約 130 ms 鳴るので、それが終わる前に切り替わり、音が途切れない
     envAttackCoeff  = static_cast<float> (1.0 - std::exp (-1.0 / (0.002 * sr)));   // 2 ms
     envReleaseCoeff = static_cast<float> (1.0 - std::exp (-1.0 / (0.030 * sr)));   // 30 ms
     closeStreakSamples = static_cast<int> (0.050 * sr);                            // 50 ms
@@ -83,10 +82,7 @@ void CaptureHold::computeHoldTime() noexcept
 }
 
 // 1 サンプル分の判定。保持に入ったときと期限が切れたときに、それを返す。
-//
-// 見るのは Feed を足す前の入力。Feed の音で保持が続かないようにするため。
-// 保持に入るとき、エンジンは書き込み位置を 1 回だけ戻し、消えかけた音ではなく鳴っていた音を残す。
-// 保持中はリングに書かない。期限が切れたら書き込みを再開し、無音が入って音が自然に消える
+// inputMono は Feed を足す前の入力。Feed の音で保持が続かないようにするため
 CaptureHold::Event CaptureHold::process (float inputMono, int ringWriteIndex, bool releaseEnabled) noexcept
 {
     // エンベロープと、最後に大きな音があった位置は、Release が 0 でも追う。
@@ -112,8 +108,7 @@ CaptureHold::Event CaptureHold::process (float inputMono, int ringWriteIndex, bo
     const float openThr = closeThr * kCaptureHystMult;
 
     // 最後に大きな音があった位置と、そこからの経過は、エンベロープではなく |x| で決める。
-    // エンベロープはリリースの分だけ音の終わりより遅れる。それで位置を決めると、
-    // 戻した書き込み位置が無音の中になり、Blur が小さいグレインは音まで届かない
+    // エンベロープは音の終わりより遅れるので、それで決めると戻した位置が無音の中になる
     if (absIn > openThr && (captureState == State::active || ! releaseEnabled))
         lastLoudIdx = ringWriteIndex;
 

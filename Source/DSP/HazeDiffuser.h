@@ -7,7 +7,7 @@
 namespace spora
 {
 
-// Haze。グレインの粒の輪郭をぼかす、変調つきのオールパスの網。リバーブほどには広げない。
+// Haze。グレインの粒の輪郭をぼかす、変調つきのオールパスネットワーク。リバーブほどには広げない。
 // SporaEngine では、グレインの合成のあと、AgeChain の前に置く。
 //
 // 各チャンネルに、g = 0.6 のオールパスを 4 段直列に置く。遅延は L が 7.9、11.3、16.7、23.1 ms で、R はその 1.07 倍。
@@ -15,7 +15,7 @@ namespace spora
 // 両チャンネルの出力は、3.5 kHz の 1 次ローパスと tanh を通して、相手の入力に戻す。
 // 帰還のゲインは 0.55 + 0.33 × Haze で、上限は 0.88。帰還は 1 サンプル遅らせるので、同じサンプルの中でループにならない。
 //
-// Haze を 0 にしてフェードが終わったら、網を消して素通しにする。あとで Haze を上げても、古い音は出てこない。
+// Haze を 0 にしてフェードが終わったら、ネットワークを消してバイパスする。あとで Haze を上げても、古い音は出てこない。
 // 遅延のバッファは prepare() だけで確保する
 class HazeDiffuser
 {
@@ -93,7 +93,7 @@ private:
 
     double sr = 48000.0;
     bool   bypass = true;
-    bool   needsClear = false;   // フェードが終わった。次の setHaze() で網を消す
+    bool   needsClear = false;   // フェードが終わった。次の setHaze() でネットワークを消す
 
     std::array<AllpassStage, 4> stageL, stageR;
     int baseDelaySamplesL[4] {};

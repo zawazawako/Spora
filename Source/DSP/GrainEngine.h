@@ -38,19 +38,12 @@ public:
     static constexpr int poolSize = 32;
     static constexpr int windowSize = 4096;
 
-    void prepare();            // ハン窓の表を作る。確保はここだけで行う
+    void prepare();
     void killAll() noexcept;
-    // source のバッファ全体を読むグレインを止める。
-    // 同じリングの一部を読む、コピー中の Freeze のグレインは止めない
     void killSource (const RingBuffer* source) noexcept;
-    // 指定したスロットのグレインを、維持用も含めてすべて止める
     void killSlot (int slot) noexcept;
-    // 指定したスロットのグレインのうち、from を読んでいるものの読み先を to に替える
     void retargetSlot (int slot, const RingBuffer* from, const RingBuffer* to) noexcept;
-
-    // プールに空きがなければ false を返す。エラーではない
     bool spawn (const Grain& g) noexcept;
-
     void renderAdd (float wowOffsetSamples, const float* freezeLevelGains,
                     float& outL, float& outR) noexcept;
 

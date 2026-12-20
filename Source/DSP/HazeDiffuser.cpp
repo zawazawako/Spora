@@ -5,7 +5,7 @@
 namespace spora
 {
 
-// 遅延のバッファを確保し、係数を求めて、網を消す
+// 遅延のバッファを確保し、係数を求めて、ネットワークを消す
 void HazeDiffuser::prepare (double sampleRate)
 {
     sr = sampleRate;
@@ -43,7 +43,7 @@ void HazeDiffuser::prepare (double sampleRate)
     reset();
 }
 
-// 網を消して、素通しにするかを Haze の目標から決め直す。Haze の値は残す
+// ネットワークを消して、バイパスするかを Haze の目標から決め直す。Haze の値は残す
 void HazeDiffuser::reset() noexcept
 {
     clearNetwork();
@@ -89,7 +89,7 @@ void HazeDiffuser::setHaze (float haze01) noexcept
         bypass = false;
 }
 
-// L/R の 1 サンプルをその場で処理する。Haze が 0 のときは、フェードが終わるまで処理して、素通しにする
+// L/R の 1 サンプルをその場で処理する。Haze が 0 のときは、フェードが終わるまで処理してからバイパスする
 void HazeDiffuser::processSample (float& wetL, float& wetR) noexcept
 {
     if (bypass)
@@ -104,7 +104,7 @@ void HazeDiffuser::processSample (float& wetL, float& wetR) noexcept
     if (lfoPhase >= juce::MathConstants<double>::twoPi)
         lfoPhase -= juce::MathConstants<double>::twoPi;
 
-    // 網の入力は、ウェットと 1 サンプル前の帰還の和
+    // ネットワークの入力は、ウェットと 1 サンプル前の帰還の和
     const float inL = wetL + fbToL;
     const float inR = wetR + fbToR;
 
@@ -127,7 +127,7 @@ void HazeDiffuser::processSample (float& wetL, float& wetR) noexcept
     wetL = wetL * (1.0f - m) + xL * m;
     wetR = wetR * (1.0f - m) + xR * m;
 
-    // フェードが終わったら素通しにする。網を消すのは次の setHaze()
+    // フェードが終わったらバイパスする。ネットワークを消すのは次の setHaze()
     if (mSmoothed.getTargetValue() <= 0.0f && ! mSmoothed.isSmoothing())
     {
         needsClear = true;
