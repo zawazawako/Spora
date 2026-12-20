@@ -198,9 +198,9 @@ void SporaAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     // plain BPM double crosses the boundary; 0 means "not available", in which case
     // the engine falls back to the `bpm` parameter when clockSync = Sync.
     double hostBpm = 0.0;
-    if (auto* playHead = getPlayHead())
+    if (auto* currentPlayHead = getPlayHead())
     {
-        if (const auto position = playHead->getPosition())
+        if (const auto position = currentPlayHead->getPosition())
         {
             if (const auto bpm = position->getBpm())
                 hostBpm = *bpm;
