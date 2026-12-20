@@ -33,7 +33,7 @@ static constexpr std::array<std::array<double, 5>, 5> buildChanceRatioTable() no
     std::array<std::array<double, 5>, 5> t {};
     for (int c = 0; c < 5; ++c)
         for (int d = 0; d < 5; ++d)
-            t[(size_t) c][(size_t) d] = kCenterRatio[(size_t) c] * kDeltaRatio[(size_t) d];
+            t[static_cast<size_t> (c)][static_cast<size_t> (d)] = kCenterRatio[static_cast<size_t> (c)] * kDeltaRatio[static_cast<size_t> (d)];
     return t;
 }
 
@@ -69,8 +69,8 @@ static int chooseChanceDeltaIndex (float chance, juce::Random& rng) noexcept
     // beta = (a-tau)/(1-tau), reaching a full uniform draw (incl. center) at a=1.
     const float beta = (a - tau) / (1.0f - tau);
     float probs[5] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
-    probs[(size_t) pair[0]] += (1.0f - beta) * 0.5f;
-    probs[(size_t) pair[1]] += (1.0f - beta) * 0.5f;
+    probs[static_cast<size_t> (pair[0])] += (1.0f - beta) * 0.5f;
+    probs[static_cast<size_t> (pair[1])] += (1.0f - beta) * 0.5f;
     for (auto& pr : probs)
         pr += beta * 0.2f;
 
@@ -78,7 +78,7 @@ static int chooseChanceDeltaIndex (float chance, juce::Random& rng) noexcept
     float cum = 0.0f;
     for (int i = 0; i < 5; ++i)
     {
-        cum += probs[(size_t) i];
+        cum += probs[static_cast<size_t> (i)];
         if (r < cum)
             return i;
     }
@@ -150,9 +150,9 @@ SporaEngine::SporaEngine()
         const auto& d = paramDescs[i];
         switch (d.type)
         {
-            case ParamDesc::Type::Float:  plainValue[(size_t) i] = d.def; break;
-            case ParamDesc::Type::Choice: plainValue[(size_t) i] = (float) d.defaultIndex; break;
-            case ParamDesc::Type::Bool:   plainValue[(size_t) i] = d.defaultOn ? 1.0f : 0.0f; break;
+            case ParamDesc::Type::Float:  plainValue[static_cast<size_t> (i)] = d.def; break;
+            case ParamDesc::Type::Choice: plainValue[static_cast<size_t> (i)] = static_cast<float> (d.defaultIndex); break;
+            case ParamDesc::Type::Bool:   plainValue[static_cast<size_t> (i)] = d.defaultOn ? 1.0f : 0.0f; break;
         }
     }
 }
@@ -182,11 +182,11 @@ void SporaEngine::prepare (double sampleRate, int)
     {
         const float gain = juce::Decibels::decibelsToGain (
             plainValue[pFreeze1Level + slot]);
-        freezeLevelSm[(size_t) slot].setCurrentAndTargetValue (gain);
-        freezeLevelGainCurrent[(size_t) slot] = gain;
+        freezeLevelSm[static_cast<size_t> (slot)].setCurrentAndTargetValue (gain);
+        freezeLevelGainCurrent[static_cast<size_t> (slot)] = gain;
     }
 
-    ring.prepare ((int) (4.0 * sr));            // 4.0 s mono buffer (PLAN §2.2)
+    ring.prepare (static_cast<int> (4.0 * sr));            // 4.0 s mono buffer (PLAN §2.2)
     freezeSlots.prepare (ring.length(), sr);    // 3 snapshot slots, same length as the
                                                  // live ring (PLAN §3.7, direction 0711_3;
                                                  // fadeLengthSamples computed from sr, 0712_1 §2)
@@ -204,7 +204,7 @@ void SporaEngine::prepare (double sampleRate, int)
     wowPhaseInc = juce::MathConstants<double>::twoPi * 0.7 / sr;   // 0.7 Hz wow LFO (PLAN §3.5)
 
     flutterState = 0.0f;
-    flutterCoeff = (float) std::exp (-2.0 * juce::MathConstants<double>::pi * 6.0 / sr);   // ~6 Hz one-pole
+    flutterCoeff = static_cast<float> (std::exp (-2.0 * juce::MathConstants<double>::pi * 6.0 / sr));   // ~6 Hz one-pole
     // A one-pole this heavy shrinks the noise variance by (1-c)/(1+c) (~1/2500 at
     // 48 kHz), which would leave the flutter ~0.5 cents deep - inaudible. Normalize
     // the smoothed state back to roughly unit spread so flutterDepthSamples means
@@ -213,7 +213,7 @@ void SporaEngine::prepare (double sampleRate, int)
 
     feedReturn = 0.0f;
 
-    panicFadeLength = (int) (0.020 * sr);
+    panicFadeLength = static_cast<int> (0.020 * sr);
     panicFadeRemaining = 0;
     clearStage = ClearStage::done;
     clearRemaining = 0;
@@ -224,7 +224,7 @@ void SporaEngine::prepare (double sampleRate, int)
     computeDecayCoeffs (plainValue[pDecay]);
 
     freezeMaintenanceCountdown.fill (-1);
-    freezeMaintenanceLengthSamples = juce::jmax (16, (int) (0.250 * sr));
+    freezeMaintenanceLengthSamples = juce::jmax (16, static_cast<int> (0.250 * sr));
     captureHold.reset (ring.writeIndex());
 
     updateSyncPeriod();   // establish initial Sync/Free period state (direction 0710_3 §2)
@@ -245,9 +245,9 @@ void SporaEngine::reset()
     feedGainSm.setCurrentAndTargetValue (feedGainSm.getTargetValue());
     for (int slot = 0; slot < FreezeSlots::numSlots; ++slot)
     {
-        auto& sm = freezeLevelSm[(size_t) slot];
+        auto& sm = freezeLevelSm[static_cast<size_t> (slot)];
         sm.setCurrentAndTargetValue (sm.getTargetValue());
-        freezeLevelGainCurrent[(size_t) slot] = sm.getCurrentValue();
+        freezeLevelGainCurrent[static_cast<size_t> (slot)] = sm.getCurrentValue();
     }
 
     ring.clear();
@@ -340,14 +340,14 @@ void SporaEngine::setParameter (int index, float normalized)
             plain = d.min + juce::jlimit (0.0f, 1.0f, normalized) * (d.max - d.min);
             break;
         case ParamDesc::Type::Choice:
-            plain = (float) juce::roundToInt (juce::jlimit (0.0f, 1.0f, normalized) * (float) (d.numChoices - 1));
+            plain = static_cast<float> (juce::roundToInt (juce::jlimit (0.0f, 1.0f, normalized) * static_cast<float> (d.numChoices - 1)));
             break;
         case ParamDesc::Type::Bool:
             plain = normalized >= 0.5f ? 1.0f : 0.0f;
             break;
     }
 
-    plainValue[(size_t) index] = plain;
+    plainValue[static_cast<size_t> (index)] = plain;
 
     switch (index)
     {
@@ -365,7 +365,7 @@ void SporaEngine::setParameter (int index, float normalized)
         case pFreeze3Level:
         {
             const int slot = index - pFreeze1Level;
-            freezeLevelSm[(size_t) slot].setTargetValue (
+            freezeLevelSm[static_cast<size_t> (slot)].setTargetValue (
                 juce::Decibels::decibelsToGain (plain));
             break;
         }
@@ -419,8 +419,8 @@ void SporaEngine::updateSyncPeriod() noexcept
     };
 
     const bool   syncOn   = plainValue[pClockSync] >= 0.5f;
-    const int    divIdx   = juce::jlimit (0, 9, (int) plainValue[pSyncDiv]);
-    const double bpmParam = (double) plainValue[pBpm];
+    const int    divIdx   = juce::jlimit (0, 9, static_cast<int> (plainValue[pSyncDiv]));
+    const double bpmParam = static_cast<double> (plainValue[pBpm]);
 
     // Recompute only when one of the sync inputs actually changed (direction 0710_3
     // §2: no unconditional per-block recompute).
@@ -444,7 +444,7 @@ void SporaEngine::updateSyncPeriod() noexcept
     // scheduler stays free-running, only its period changes (click avoidance).
     const double effectiveBpm = hostBpm > 0.0 ? hostBpm : bpmParam;
     const double periodMs = effectiveBpm > 0.0
-        ? juce::jlimit (40.0, 6000.0, (60000.0 / effectiveBpm) * beatsTable[(size_t) divIdx])
+        ? juce::jlimit (40.0, 6000.0, (60000.0 / effectiveBpm) * beatsTable[static_cast<size_t> (divIdx)])
         : 500.0;
     sched.setSyncPeriodMs (periodMs);
 }
@@ -481,13 +481,13 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
                              bool fastAttackWindow) noexcept
 {
     int lastMaintenanceLength = 0;
-    const double bufferLen   = (double) ring.length();
+    const double bufferLen   = static_cast<double> (ring.length());
     const double grainLenAvg = sched.grainLengthSamples();
     const double spray       = sched.spraySamples();
     const float  spread      = plainValue[pSpread];
     const float  haze        = plainValue[pHaze];
 
-    const int centerIdx = juce::jlimit (0, 4, (int) plainValue[pPitch]);
+    const int centerIdx = juce::jlimit (0, 4, static_cast<int> (plainValue[pPitch]));
     const float chance = plainValue[pChance];
 
     // level compensation so wet loudness stays roughly constant across blur/clock
@@ -527,16 +527,16 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
         // precomputed 25-entry table. Decided once here at fire time, matching the
         // "next fire" principle already used for pitch/spread.
         const int deltaIdx = chooseChanceDeltaIndex (chance, rng);
-        const double ratio = kChanceRatioTable[(size_t) centerIdx][(size_t) deltaIdx];
+        const double ratio = kChanceRatioTable[static_cast<size_t> (centerIdx)][static_cast<size_t> (deltaIdx)];
 
         // per-grain length variation +/-20% breaks the mechanical repeat
         const double lu = rng.nextDouble() * 2.0 - 1.0;
         int lengthSamples = forcedLengthSamples > 0
             ? juce::jmax (16, forcedLengthSamples)
-            : juce::jmax (16, (int) (grainLenAvg * (1.0 + 0.2 * lu)));
+            : juce::jmax (16, static_cast<int> (grainLenAvg * (1.0 + 0.2 * lu)));
         if (forcedFreezeSlot >= 0 && forcedLengthSamples <= 0)
-            lengthSamples = juce::jmin (lengthSamples, juce::jmax (16, (int) (0.10 * sr)));
-        double L = (double) lengthSamples;
+            lengthSamples = juce::jmin (lengthSamples, juce::jmax (16, static_cast<int> (0.10 * sr)));
+        double L = static_cast<double> (lengthSamples);
 
         bool reverse = rng.nextFloat() < reverseProb;
 
@@ -580,8 +580,8 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
                 // sample).
                 if (freezeSlots.isFading (slotIdx))
                 {
-                    const float t = (float) freezeSlots.fadeElapsedSamples (slotIdx);
-                    const float T = (float) juce::jmax (1, freezeSlots.fadeLengthSamplesTotal());
+                    const float t = static_cast<float> (freezeSlots.fadeElapsedSamples (slotIdx));
+                    const float T = static_cast<float> (juce::jmax (1, freezeSlots.fadeLengthSamplesTotal()));
                     freezeFadeAmp = std::exp (-6.907755f * t / T);
                 }
             }
@@ -598,7 +598,7 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
         const double headVel = (selectedSlotIdx < 0
                                 && captureHold.state() == CaptureHold::State::held) ? 0.0 : 1.0;
         const double len = selectedSlotIdx >= 0
-            ? (double) freezeSlots.loopLengthSamplesTotal()
+            ? static_cast<double> (freezeSlots.loopLengthSamplesTotal())
             : bufferLen;
 
         // A symmetric long grain can keep rising after the rest of a short Decay
@@ -608,7 +608,7 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
             && lengthSamples > decayToMinus60Samples)
         {
             lengthSamples = juce::jmax (16, decayToMinus60Samples);
-            L = (double) lengthSamples;
+            L = static_cast<double> (lengthSamples);
         }
 
         // keep the read span inside valid past material (PLAN §3.1), evaluated with
@@ -653,8 +653,8 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
             // can be satisfied, rather than degenerating to a single fixed delay
             // (direction 0710_2 §2.1).
             const double Leff = juce::jmin (L, 0.25 * len / juce::jmax (1.0, ratio));
-            lengthSamples = juce::jmax (16, (int) Leff);
-            L = (double) lengthSamples;
+            lengthSamples = juce::jmax (16, static_cast<int> (Leff));
+            L = static_cast<double> (lengthSamples);
             if (reverse)
                 computeReverse();
             else
@@ -669,17 +669,17 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
         const double delay = juce::jmin (maxDelay, minDelay + rng.nextDouble() * spray);
 
         Grain g;
-        double start = (double) headIdx - delay;
+        double start = static_cast<double> (headIdx) - delay;
         while (start < 0.0)
             start += len;
         g.readPos   = start;
         g.source    = sourceBuf;
         g.sourceStart = sourceStart;
-        g.sourceLength = (int) len;
+        g.sourceLength = static_cast<int> (len);
         g.increment = reverse ? -ratio : ratio;
         g.remaining = lengthSamples;
         g.winPhase  = 0.0f;
-        g.winInc    = 1.0f / (float) lengthSamples;
+        g.winInc    = 1.0f / static_cast<float> (lengthSamples);
         g.fastAttackWindow = fastAttackWindow
             || (selectedSlotIdx < 0 && plainValue[pDecay] > 0.0001f);
         g.maintenanceSlot = forcedFreezeSlot >= 0 && fastAttackWindow
@@ -701,7 +701,7 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
         // exp() per grain, not a pow()/exp() per sample.
         if (plainValue[pDecay] > 0.0001f)
         {
-            const float ageSec = (float) (delay / sr);   // how old the read material is
+            const float ageSec = static_cast<float> (delay / sr);   // how old the read material is
             amp *= std::exp (-ageSec / decayTau);
         }
 
@@ -719,7 +719,7 @@ int SporaEngine::fireGrains (int count, int forcedFreezeSlot,
         // source lottery. This adds no voices and therefore avoids the CPU increase
         // of an independent Freeze scheduler (direction 0730_2).
         if (selectedSlotIdx >= 0 && liveSourceAllowed && numActiveSlots > 0)
-            amp *= std::sqrt ((float) (numActiveSlots + 1) / (float) numActiveSlots);
+            amp *= std::sqrt (static_cast<float> (numActiveSlots + 1) / static_cast<float> (numActiveSlots));
 
         const float pan = (rng.nextFloat() * 2.0f - 1.0f) * spread;   // -1..1
         const float angle = (pan + 1.0f) * 0.5f * juce::MathConstants<float>::halfPi;
@@ -775,7 +775,7 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
             if (clearStage == ClearStage::ring)
                 ring.clearRange (clearCursor, n);
             else
-                freezeSlots.clearRange ((int) clearStage - (int) ClearStage::slot0, clearCursor, n);
+                freezeSlots.clearRange (static_cast<int> (clearStage) - static_cast<int> (ClearStage::slot0), clearCursor, n);
 
             clearCursor = ring.wrap (clearCursor + n);   // all buffers share ring's length
             clearRemaining -= n;
@@ -783,7 +783,7 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
 
             if (clearRemaining <= 0)
             {
-                clearStage = (ClearStage) ((int) clearStage + 1);
+                clearStage = static_cast<ClearStage> (static_cast<int> (clearStage) + 1);
                 clearCursor = 0;
                 clearRemaining = clearStage != ClearStage::done ? ring.length() : 0;
             }
@@ -812,7 +812,7 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
         // first fire happens in the first rendered sample below; OFF/fading must not
         // continue creating maintenance grains.
         if (justTurnedOn)
-            freezeMaintenanceCountdown[(size_t) i] = 0;
+            freezeMaintenanceCountdown[static_cast<size_t> (i)] = 0;
     }
 
     // Release (PLAN §3.12): release == 0 keeps the pre-0711_1 write/audio behaviour,
@@ -852,7 +852,7 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
             // grains immediately so the hold takes over the
             // sound without a gap.
             fireGrains (juce::jlimit (1, 8,
-                (int) std::ceil (sched.sustainedDensity())));
+                static_cast<int> (std::ceil (sched.sustainedDensity()))));
         }
         else if (holdEvent == CaptureHold::Event::expired)
         {
@@ -875,8 +875,8 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
         freezeSlots.advancePlaybackHeads();
 
         for (int slot = 0; slot < FreezeSlots::numSlots; ++slot)
-            freezeLevelGainCurrent[(size_t) slot]
-                = freezeLevelSm[(size_t) slot].getNextValue();
+            freezeLevelGainCurrent[static_cast<size_t> (slot)]
+                = freezeLevelSm[static_cast<size_t> (slot)].getNextValue();
 
         // Bounded Freeze maintenance (direction 0730_3): a 250 ms grain every
         // 125 ms gives two overlapping voices per ON slot, independent of live
@@ -886,7 +886,7 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
         {
             for (int slot = 0; slot < FreezeSlots::numSlots; ++slot)
             {
-                auto& countdown = freezeMaintenanceCountdown[(size_t) slot];
+                auto& countdown = freezeMaintenanceCountdown[static_cast<size_t> (slot)];
                 if (freezeSlots.isHolding (slot))
                 {
                     if (countdown <= 0
@@ -910,8 +910,8 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
         }
 
         // wow: shared sine LFO read-position offset (PLAN §3.5, direction 0709_3 §2)
-        const float wowOffset = (float) (ageCurrent * 0.008 * sr)
-            * (float) std::sin (wowPhase);
+        const float wowOffset = static_cast<float> (ageCurrent * 0.008 * sr)
+            * static_cast<float> (std::sin (wowPhase));
         wowPhase += wowPhaseInc;
         if (wowPhase >= juce::MathConstants<double>::twoPi)
             wowPhase -= juce::MathConstants<double>::twoPi;
@@ -921,7 +921,7 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
         // GrainEngine::renderAdd signature (single shared offset) is unchanged.
         const float flutterNoise = rng.nextFloat() * 2.0f - 1.0f;
         flutterState = flutterNoise + flutterCoeff * (flutterState - flutterNoise);
-        const float flutterOffset = (float) (ageCurrent * 0.0006 * sr)
+        const float flutterOffset = static_cast<float> (ageCurrent * 0.0006 * sr)
             * flutterState * flutterNorm;
 
         float wetL = 0.0f;
@@ -968,7 +968,7 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
         // panic: fade wet to zero over 20 ms, then kill grains and start the clear
         if (panicFadeRemaining > 0)
         {
-            const float fade = (float) panicFadeRemaining / (float) panicFadeLength;
+            const float fade = static_cast<float> (panicFadeRemaining) / static_cast<float> (panicFadeLength);
             wetL *= fade;
             wetR *= fade;
             if (--panicFadeRemaining == 0)

@@ -57,7 +57,7 @@ public:
     // Release capture-hold observation hooks (self-test/diagnostic use only): plain
     // reads of the state machine, safe to call from the harness between blocks.
     // 0 = active, 1 = held, 2 = expired.
-    int getCaptureStateDebug() const noexcept      { return (int) captureHold.state(); }
+    int getCaptureStateDebug() const noexcept      { return static_cast<int> (captureHold.state()); }
     int getRingWriteIndexDebug() const noexcept    { return ring.writeIndex(); }
     int getLastLoudIdxDebug() const noexcept       { return captureHold.lastLoudIndex(); }
     int getFreezeHeadDebug (int slot) const noexcept { return freezeSlots.headIndex (slot); }
