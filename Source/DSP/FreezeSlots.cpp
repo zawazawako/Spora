@@ -3,18 +3,12 @@
 namespace spora
 {
 
+// 各スロットのバッファを確保し、フェード長とループ長をサンプルレートから求める
 void FreezeSlots::prepare (int lengthSamples, double sampleRate)
 {
-    fadeLengthSamples = juce::jmax (1, static_cast<int> (1.0 * sampleRate));   // PLAN §3.7,
-                                                                     // direction 0712_1 §2
-                                                                     // (0.7 s -> 1.0 s after the first
-                                                                     // measurement: -60 dB over 0.7 s is
-                                                                     // ~17 dB per 0.2 s window, right at
-                                                                     // the smoothness gate and audibly
-                                                                     // still too abrupt for the user's
-                                                                      // "fade out" request)
+    fadeLengthSamples = juce::jmax (1, static_cast<int> (1.0 * sampleRate));   // 約 1 秒で -60 dB までフェードアウト
     loopLengthSamples = juce::jlimit (1, lengthSamples,
-                                      static_cast<int> (sampleRate));   // direction 0730_1: latest 1 s
+                                      static_cast<int> (sampleRate));          // 直近 1 秒をループ範囲にする
     for (auto& s : slots)
     {
         s.buffer.prepare (lengthSamples);
@@ -28,10 +22,7 @@ void FreezeSlots::prepare (int lengthSamples, double sampleRate)
     }
 }
 
-// Full, immediate reset (PLAN §3.7: "reset: 全スロット inactive+クリア(即時で
-// 可)"). Not used by panic, which instead cascades the buffer clear across blocks
-// via clearRange() below to stay within the RT clear budget - see
-// SporaEngine::panic()'s handling in process().
+// 全スロットを即座に初期化してバッファを消す。Panic では使わず、分割クリアを使う
 void FreezeSlots::reset() noexcept
 {
     for (auto& s : slots)
@@ -47,9 +38,7 @@ void FreezeSlots::reset() noexcept
     }
 }
 
-// Block-rate ON/OFF edge detection (PLAN §3.7: "freeze1–3 の ON/OFF は
-// plainValue のブロックレートなエッジ検出"). Safe/cheap to call unconditionally
-// once per block per slot even when the value has not changed.
+// ブロック単位で ON/OFF の立ち上がりと立ち下がりを検出し、新規 ON なら true を返す
 bool FreezeSlots::setSlotOn (int slotIdx, bool on, const RingBuffer& liveRing) noexcept
 {
     auto& s = slots[static_cast<size_t> (slotIdx)];
@@ -58,10 +47,7 @@ bool FreezeSlots::setSlotOn (int slotIdx, bool on, const RingBuffer& liveRing) n
 
     if (on && ! wasOn)
     {
-        // Fresh ON edge: (re)start the copy from scratch. This also covers the
-        // direction 0712_1 §2 "fading 中に再 ON されたら即 copying へ" case, since
-        // a fading slot's lastOn was false and this branch fires unconditionally
-        // on the false->true edge regardless of the state it interrupts.
+        // ON エッジ。フェード中の再 ON でも即座に新規コピーへ切り替える
         s.state = State::copying;
         s.copyCursor = 0;
         s.fadeElapsed = 0;
@@ -72,10 +58,7 @@ bool FreezeSlots::setSlotOn (int slotIdx, bool on, const RingBuffer& liveRing) n
     }
     else if (! on && wasOn)
     {
-        // OFF edge (direction 0712_1 §2): a fully active slot fades out over
-        // fadeLengthSamples rather than cutting off immediately. A slot still
-        // mid-copy has no complete material worth fading - straight to inactive,
-        // matching the pre-0712_1 behaviour for that case.
+        // 再生中のスロットはフェードアウトへ移し、コピー途中だったスロットはすぐ止める
         if (s.state == State::active)
         {
             s.state = State::fading;
@@ -90,11 +73,7 @@ bool FreezeSlots::setSlotOn (int slotIdx, bool on, const RingBuffer& liveRing) n
     return false;
 }
 
-// Advances the fade-out timer for one slot by 'numSamples' (PLAN §3.7, direction
-// 0712_1 §2). No-op unless the slot is currently fading. Call once per block from
-// SporaEngine::process(), alongside tickCopy(). Sample precision is not required
-// (direction 0712_1: "fadeElapsed はブロックレートで加算") - the goal is a smooth
-// ~1.0 s tail, not a sample-accurate deadline.
+// フェード中のスロットの経過時間をブロック長ぶん進める。サンプル精度までは不要
 void FreezeSlots::tickFade (int slotIdx, int numSamples) noexcept
 {
     auto& s = slots[static_cast<size_t> (slotIdx)];
@@ -109,9 +88,7 @@ void FreezeSlots::tickFade (int slotIdx, int numSamples) noexcept
     }
 }
 
-// Advances the in-progress copy for one slot by up to copyChunkSamples samples,
-// from the live ring at the same index range. No-op unless the slot is currently
-// copying. Call once per block from SporaEngine::process().
+// コピー中のスロットを最大 copyChunkSamples 分だけライブのリングからコピーする
 void FreezeSlots::tickCopy (int slotIdx, const RingBuffer& liveRing) noexcept
 {
     auto& s = slots[static_cast<size_t> (slotIdx)];
@@ -126,16 +103,14 @@ void FreezeSlots::tickCopy (int slotIdx, const RingBuffer& liveRing) noexcept
 
     if (s.copyCursor >= total)
     {
-        // The one-second loop and playback phase were fixed at the ON edge.
-        // Keeping them unchanged makes the live-ring provisional read and the
-        // completed slot-buffer read describe the same chronological loop.
+        // ループ開始位置と再生位相は ON エッジで固定済みなので変えない。
+        // コピー中の暫定読み出しと完了後のスロット読み出しが同じループにつながる
         s.state = State::active;
         s.copyCursor = 0;
     }
 }
 
-// Audio-rate playback-head advance (direction 0730_1). Fixed three-slot loop,
-// allocation-free and branch-only; call once per rendered sample.
+// 有効なスロットの再生位置を 1 サンプル進める
 void FreezeSlots::advancePlaybackHeads() noexcept
 {
     for (auto& s : slots)
@@ -149,6 +124,7 @@ void FreezeSlots::advancePlaybackHeads() noexcept
     }
 }
 
+// 指定したスロットを即座に止め、ON の記録も消す。処理再開時の整理で使う
 void FreezeSlots::stopNow (int slotIdx) noexcept
 {
     auto& slot = slots[static_cast<size_t> (slotIdx)];
@@ -158,21 +134,15 @@ void FreezeSlots::stopNow (int slotIdx) noexcept
     slot.lastOn = false;
 }
 
+// コピー途中のスロットをその場で最後までコピーし切る
 void FreezeSlots::finishCopyNow (int slotIdx, const RingBuffer& liveRing) noexcept
 {
     while (isCopying (slotIdx))
         tickCopy (slotIdx, liveRing);
 }
 
-// Panic (PLAN §3.8 amendment): all slots go inactive immediately (they stop being
-// offered as grain sources right away, and any in-progress copy or fade-out is
-// abandoned), but `lastOn` is deliberately left untouched. If it were cleared
-// here, an engine-only caller retaining an "on" parameter could cause the
-// next block-rate setSlotOn() to see a fresh OFF->ON edge and restart copying
-// from the still-live ring. The plugin control wrapper resets its host-visible
-// Freeze parameters before requesting Panic; Engine also stays safe on its own.
-// Leaving `lastOn` as-is means no edge is seen until the user genuinely toggles
-// the knob off and on again.
+// Panic で全スロットを止める。lastOn はあえて残す。
+// パラメータが ON のままエンジンだけ呼ばれたとき、次のブロックで再コピーが始まるのを防ぐため
 void FreezeSlots::deactivateAll() noexcept
 {
     for (auto& s : slots)
