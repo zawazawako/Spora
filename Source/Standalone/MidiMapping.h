@@ -15,7 +15,8 @@ namespace mapping
 {
 // 割り当てられる対象。パラメータ 25 個のあとに、2 つの Macro と Panic が続く。
 // deviceCount は割り当てを持てるデバイスの数
-inline constexpr int parameterCount = 25, cloud = 25, character = 26, panic = 27, targetCount = 28, deviceCount = 16;
+inline constexpr int parameterCount = numParams, cloud = parameterCount, character = parameterCount + 1,
+                     panic = parameterCount + 2, targetCount = parameterCount + 3, deviceCount = 16;
 // ids はパラメータ ID で、設定ファイルにもこの名前で保存する。names は画面の表示名。
 // 並びは ParamIndex と同じにする
 inline constexpr const char* ids[] = {
@@ -32,6 +33,7 @@ inline constexpr const char* names[] = {
     "Freeze 1 Level", "Freeze 2 Level", "Freeze 3 Level", "Input Source",
     "Cloud (macro)", "Character (macro)", "Panic"
 };
+static_assert (std::size (ids) == targetCount && std::size (names) == targetCount);
 // Freeze 1〜3 と Mono Out は On/Off のスイッチ
 inline bool isSwitch (int i) noexcept { return i >= pFreeze1 && i <= pMonoOut; }
 // pickup は画面の Absolute。ノブが今の値に追いつくまで反映しない。relative はエンコーダーの増減。
