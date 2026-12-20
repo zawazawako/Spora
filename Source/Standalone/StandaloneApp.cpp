@@ -9,8 +9,19 @@ struct MappingWindow final : juce::DocumentWindow
 {
     explicit MappingWindow (StandaloneMidi& m)
         : DocumentWindow ("Spora MIDI Mapping", electronica::palette().background, closeButton), midi (m)
-    { setUsingNativeTitleBar (true); setContentOwned (new MidiMappingPanel (m), true); centreWithSize (780, 670); }
-    void closeButtonPressed() override { midi.cancelLearn(); setVisible (false); }
+    {
+        setUsingNativeTitleBar (true);
+        setContentOwned (new MidiMappingPanel (m), true);
+        centreWithSize (780, 670);
+    }
+
+    void closeButtonPressed() override
+    {
+        midi.cancelLearn();
+        setVisible (false);
+    }
+
+
     StandaloneMidi& midi;
 };
 class StandaloneWindow final : public juce::StandaloneFilterWindow
@@ -27,7 +38,8 @@ public:
         // JUCE has no extension hook for the private stock Options button.
         for (auto* child : getChildren())
             if (auto* button = dynamic_cast<juce::TextButton*> (child))
-                if (button->getButtonText() == "Options") button->setVisible (false);
+                if (button->getButtonText() == "Options")
+                    button->setVisible (false);
         juce::Component::addAndMakeVisible (options);
         options.onClick = [this] { showOptions(); };
         resized();
@@ -46,31 +58,40 @@ public:
     }
     void showMapping()
     {
-        if (! mappingWindow) mappingWindow = std::make_unique<MappingWindow> (*midi);
-        mappingWindow->setVisible (true); mappingWindow->toFront (true);
+        if (! mappingWindow)
+            mappingWindow = std::make_unique<MappingWindow> (*midi);
+        mappingWindow->setVisible (true);
+        mappingWindow->toFront (true);
     }
 private:
     void showOptions()
     {
         juce::PopupMenu menu;
-        menu.addItem (1, "Audio/MIDI Settings..."); menu.addItem (5, "MIDI Mapping...");
-        menu.addSeparator(); menu.addItem (2, "Save current state..."); menu.addItem (3, "Load a saved state...");
+        menu.addItem (1, "Audio/MIDI Settings...");
+        menu.addItem (5, "MIDI Mapping...");
+        menu.addSeparator();
+        menu.addItem (2, "Save current state...");
+        menu.addItem (3, "Load a saved state...");
         menu.addItem (4, "Reset to default state");
         juce::Component::SafePointer<StandaloneWindow> safe (this);
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&options), [safe] (int result)
         {
-            if (! safe) return;
-            if (result == 5) safe->showMapping();
+            if (! safe)
+                return;
+            if (result == 5)
+                safe->showMapping();
             else if (result == 4)
             {
                 // Preserve processor identity while the mapping/dialog references it.
                 safe->pluginHolder->stopPlaying();
-                for (auto* p : safe->getAudioProcessor()->getParameters()) p->setValueNotifyingHost (p->getDefaultValue());
+                for (auto* p : safe->getAudioProcessor()->getParameters())
+                    p->setValueNotifyingHost (p->getDefaultValue());
                 static_cast<SporaAudioProcessor*> (safe->getAudioProcessor())->requestPanic();
                 safe->midi->rearm();
                 safe->pluginHolder->startPlaying();
             }
-            else safe->handleMenuResult (result);
+            else
+                safe->handleMenuResult (result);
         });
     }
     ManagedMidiDevices deviceAccess;
@@ -124,24 +145,39 @@ public:
             previewMidi = std::make_unique<StandaloneMidi> (*previewProcessor, *previewDevices,
                 juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("Spora-mapping-preview", ".xml"));
             previewWindow = std::make_unique<MappingWindow> (*previewMidi);
-            previewWindow->setVisible (true); return;
+            previewWindow->setVisible (true);
+            return;
         }
        #endif
         juce::PropertiesFile::Options opts;
-        opts.applicationName = "Spora"; opts.filenameSuffix = ".settings"; opts.osxLibrarySubFolder = "Application Support";
+        opts.applicationName = "Spora";
+        opts.filenameSuffix = ".settings";
+        opts.osxLibrarySubFolder = "Application Support";
         properties.setStorageParameters (opts);
-        window = std::make_unique<StandaloneWindow> (*properties.getUserSettings()); window->setVisible (true);
-        if (commandLine.contains ("--midi-mapping")) window->showMapping();
+        window = std::make_unique<StandaloneWindow> (*properties.getUserSettings());
+        window->setVisible (true);
+        if (commandLine.contains ("--midi-mapping"))
+            window->showMapping();
     }
     void shutdown() override
     {
        #if JUCE_DEBUG
-        previewWindow.reset(); previewMidi.reset(); previewDevices.reset(); previewProcessor.reset();
+        previewWindow.reset();
+        previewMidi.reset();
+        previewDevices.reset();
+        previewProcessor.reset();
        #endif
-        window.reset(); properties.saveIfNeeded();
+        window.reset();
+        properties.saveIfNeeded();
     }
+
     void systemRequestedQuit() override
-    { if (window) window->pluginHolder->savePluginState(); quit(); }
+    {
+        if (window)
+            window->pluginHolder->savePluginState();
+        quit();
+    }
+
 private:
    #if JUCE_DEBUG
     // The editor's controls live inside their section panels, so a preview
