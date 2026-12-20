@@ -75,6 +75,8 @@ private:
     // setHostTempo().
     void updateSyncPeriod() noexcept;
 
+    void computeDecayCoeffs (float decayAmount) noexcept;
+
     bool isFreezeOn (int slot) const noexcept;
 
     double sr = 48000.0;

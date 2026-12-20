@@ -221,17 +221,7 @@ void SporaEngine::prepare (double sampleRate, int)
 
     captureHold.prepare (sr);
 
-    // Public Decay is an effect amount: 0 is exact bypass, 1 is the shortest
-    // lifetime. The historical DSP curve is retained by mapping through retention.
-    const float decayAmount = plainValue[pDecay];
-    const float decayRetention = 1.0f - decayAmount;
-    decayTau = 0.25f * std::pow (32.0f, decayRetention);
-    const float decayToMinus60Sec = 0.06f * std::pow (128.0f, decayRetention);
-    decayToMinus60Samples = juce::jmax (1, (int) (decayToMinus60Sec * (float) sr));
-    grainDecayMul = decayAmount <= 0.0001f
-        ? 1.0f
-        : std::exp (-6.907755f / (decayToMinus60Sec * (float) sr));
-    lastDecayForTau = decayAmount;
+    computeDecayCoeffs (plainValue[pDecay]);
 
     freezeMaintenanceCountdown.fill (-1);
     freezeMaintenanceLengthSamples = juce::jmax (16, (int) (0.250 * sr));
@@ -399,18 +389,7 @@ void SporaEngine::setParameter (int index, float normalized)
         // Coefficients update only when the parameter changes.
         case pDecay:
             if (plain != lastDecayForTau)
-            {
-                lastDecayForTau = plain;
-                const float retention = 1.0f - plain;
-                decayTau = 0.25f * std::pow (32.0f, retention);
-                const float decayToMinus60Sec = 0.06f * std::pow (128.0f, retention);
-                decayToMinus60Samples = juce::jmax (1,
-                    (int) (decayToMinus60Sec * (float) sr));
-                grainDecayMul = plain <= 0.0001f
-                    ? 1.0f
-                    : std::exp (-6.907755f
-                        / (decayToMinus60Sec * (float) sr));
-            }
+                computeDecayCoeffs (plain);
             break;
 
         case pRelease:
@@ -468,6 +447,20 @@ void SporaEngine::updateSyncPeriod() noexcept
         ? juce::jlimit (40.0, 6000.0, (60000.0 / effectiveBpm) * beatsTable[(size_t) divIdx])
         : 500.0;
     sched.setSyncPeriodMs (periodMs);
+}
+
+// Decay の係数を求める。Decay は効果の量で、0 でバイパス、1 で寿命がいちばん短い。
+// もとの曲線は、残る量 1 - Decay を通して保っている
+void SporaEngine::computeDecayCoeffs (float decayAmount) noexcept
+{
+    lastDecayForTau = decayAmount;
+    const float retention = 1.0f - decayAmount;
+    decayTau = 0.25f * std::pow (32.0f, retention);
+    const float decayToMinus60Sec = 0.06f * std::pow (128.0f, retention);
+    decayToMinus60Samples = juce::jmax (1, static_cast<int> (decayToMinus60Sec * static_cast<float> (sr)));
+    grainDecayMul = decayAmount <= 0.0001f
+        ? 1.0f
+        : std::exp (-6.907755f / (decayToMinus60Sec * static_cast<float> (sr)));
 }
 
 float SporaEngine::softClip (float x) noexcept
