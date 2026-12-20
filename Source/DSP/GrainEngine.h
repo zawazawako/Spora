@@ -4,6 +4,7 @@
 #include <array>
 #include <vector>
 #include "RingBuffer.h"
+#include "FreezeSlots.h"
 
 namespace spora
 {
@@ -78,7 +79,7 @@ private:
     std::array<Grain, poolSize> pool;
     std::vector<float> winTable;   // windowSize + 1 点。最後の 1 点は補間用
     int numActive = 0;
-    std::array<int, 3> maintenanceCounts {};
+    std::array<int, FreezeSlots::numSlots> maintenanceCounts {};   // スロットごとの、維持用のグレインの数
     juce::int64 spawned = 0, rejected = 0, reversed = 0;
 };
 
