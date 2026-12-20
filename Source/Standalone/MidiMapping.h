@@ -27,7 +27,7 @@ inline constexpr const char* names[] = {
     "Freeze 1 Level", "Freeze 2 Level", "Freeze 3 Level", "Input Source",
     "Cloud (macro)", "Character (macro)", "Panic"
 };
-inline bool isSwitch (int i) noexcept { return i >= 7 && i <= 10; }
+inline bool isSwitch (int i) noexcept { return i >= pFreeze1 && i <= pMonoOut; }
 enum class Mode { pickup, relative, hold, toggle, press };
 struct Binding { int channel = 0, cc = 0; Mode mode = Mode::pickup; bool note = false; };
 inline Mode defaultMode (int i) { return isSwitch (i) ? Mode::toggle : i == panic ? Mode::press : Mode::pickup; }
@@ -130,7 +130,7 @@ public:
         }
         if (i == cloud || i == character)
         {
-            const int index = i - cloud, a = i == cloud ? 1 : 2, b = i == cloud ? 13 : 3;
+            const int index = i - cloud, a = i == cloud ? pBlur : pAge, b = i == cloud ? pHaze : pFeed;
             sync (a); sync (b);
             auto& anchor = anchors[index];
             if (! anchor.valid || anchor.lastA != targets[a].current || anchor.lastB != targets[b].current)
@@ -141,10 +141,10 @@ public:
         }
         publish (i, next, device);
         // Basic controls invalidate the related macro anchor and Pickup.
-        const int macro = i == 1 || i == 13 ? cloud : i == 2 || i == 3 ? character : -1;
+        const int macro = i == pBlur || i == pHaze ? cloud : i == pAge || i == pFeed ? character : -1;
         if (macro >= 0)
         {
-            const int a = macro == cloud ? 1 : 2, b = macro == cloud ? 13 : 3;
+            const int a = macro == cloud ? pBlur : pAge, b = macro == cloud ? pHaze : pFeed;
             sync (a); sync (b); sync (macro);
             targets[macro].current = (targets[a].current + targets[b].current) * 0.5f;
             targets[macro].pending.store (0); anchors[macro - cloud].valid = false;

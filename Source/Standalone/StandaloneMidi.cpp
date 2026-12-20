@@ -190,8 +190,8 @@ void StandaloneMidi::parameterChanged (const juce::String& id, float)
         if (id == mapping::ids[i])
         {
             core.external (i, readTarget (i));
-            if (i == 1 || i == 13) core.external (mapping::cloud, readTarget (mapping::cloud));
-            if (i == 2 || i == 3) core.external (mapping::character, readTarget (mapping::character));
+            if (i == pBlur || i == pHaze) core.external (mapping::cloud, readTarget (mapping::cloud));
+            if (i == pAge || i == pFeed) core.external (mapping::character, readTarget (mapping::character));
             break;
         }
 }
@@ -234,8 +234,8 @@ void StandaloneMidi::timerCallback()
 
 float StandaloneMidi::readTarget (int i) const
 {
-    if (i == mapping::cloud) return (readTarget (1) + readTarget (13)) * 0.5f;
-    if (i == mapping::character) return (readTarget (2) + readTarget (3)) * 0.5f;
+    if (i == mapping::cloud) return (readTarget (pBlur) + readTarget (pHaze)) * 0.5f;
+    if (i == mapping::character) return (readTarget (pAge) + readTarget (pFeed)) * 0.5f;
     if (i == mapping::panic) return 0;
     return parameters[i]->getValue();
 }
