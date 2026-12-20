@@ -1,5 +1,47 @@
 # Spora TESTLOG
 
+## Unreleased (after 0.1.0) Code tidy in the engine, wrapper, standalone and editor: output unchanged
+
+Date: 2026-12-21
+
+No change in behaviour. Branch `refactor/code-tidy`, cut from `main` after
+`refactor/dsp-tidy` was merged.
+
+- DSP: `HazeDiffuser::clearNetwork()` is private. The Decay coefficients are
+  computed in one function, `SporaEngine::computeDecayCoeffs()`, shared by
+  `prepare()` and `setParameter()`. Freeze maintenance grains fire while
+  `FreezeSlots::isHolding()` (copying or active) instead of checking the
+  switch, `isSelectable()` and `isFading()` together; a copying or active slot
+  always has its switch on. The countdown is no longer reset on every OFF
+  block, because it is armed again on each ON edge. The live-ring check in the
+  head velocity was redundant with `selectedSlotIdx < 0`. The Freeze switches
+  are read with `>= 0.5f` like Clock Sync.
+- Wrapper: the play head local in `processBlock` was renamed, which removes the
+  last C4458 warning.
+- Standalone: the MIDI target numbers derive from `numParams`, and the ID and
+  name tables are checked against them at compile time. Mapping modes convert
+  to and from their file names in one place. One statement per line in
+  `MidiMapping.h`, `StandaloneMidi`, `MidiMappingPanel` and `StandaloneApp`.
+- Editor: `SporaFader` uses the shared double-click reset, Mono Out attaches
+  through `ParameterToggle::attachTo`, and the macro double-click takes the
+  Blur, Haze, Age and Feed defaults from the parameter definitions (the same
+  0.4, 0.3, 0.25 and 0.0).
+- C-style and function-style casts became `static_cast` in `FreezeSlots`,
+  `SporaEngine`, `PluginProcessor`, `PluginParameters.h`, the standalone files,
+  `PluginEditor`, `PitchIntervalSelector` and `SporaFreezeButton`.
+
+Checks (agent):
+
+- After every commit, built in a separate worktree: `SporaGoldenRender
+  --compare` all ten scenarios identical; SporaProcessorTest,
+  SporaMidiMappingTest and SporaSelfTest 0 failed, apart from the S8 timing
+  check three times while another build ran (passed when run again).
+  `083576d` (PitchIntervalSelector casts) is outside the test builds and is
+  covered by the plugin build below.
+- The one-statement-per-line commits were checked to change only whitespace
+  outside string literals.
+- Final Release builds of VST3 and Standalone with LTO: no warnings.
+
 ## Unreleased (after 0.1.0) Source layout and comment refactor: output unchanged
 
 Date: 2026-12-20
@@ -71,6 +113,7 @@ Checks (agent):
   built in a separate folder) measured 5.0 % and 6.6 % on the same machine at
   the same time, with the same median block time, so this is machine load and
   not a change.
+
 ## Unreleased (after 0.1.0) Freeze sound after a pause in processing: fixed
 
 Date: 2026-12-20
