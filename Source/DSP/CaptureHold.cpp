@@ -45,6 +45,7 @@ void CaptureHold::prepare (double sampleRate) noexcept
     lastLoudAgeGateSamples = (juce::int64) (4.0 * sr);
 }
 
+// 入力が止まったとき、直前の音を保持する機能の状態を全て初期状態に戻す。
 // prepare、reset、Panic、処理の再開から呼ぶ。Freeze の状態には触らない
 void CaptureHold::reset (int ringWriteIndex) noexcept
 {

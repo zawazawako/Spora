@@ -284,7 +284,6 @@ void SporaEngine::reset()
     clearCursor = 0;
 }
 
-// 入力が止まったとき、直前の音を保持する機能の状態を全て初期状態に戻す。
 void SporaEngine::panic()
 {
     panicPending.store (true, std::memory_order_release);
