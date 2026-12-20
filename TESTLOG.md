@@ -1,5 +1,118 @@
 # Spora TESTLOG
 
+## Unreleased (after 0.1.0) Freeze sound after a pause in processing: fixed
+
+Date: 2026-12-20
+
+Branch `fix/freeze-after-pause`, cut from `prep/2026-12-15`. The version stays
+0.1.0; it is raised when the next release is made.
+
+User request (2026-12-15 to 12-20): fix the Freeze sound that plays after a
+mute or bypass. The user wrote the plugin code; the agent reviewed, built,
+measured and committed it.
+
+Cause: the engine's time moves only while the host calls `process()`. When a
+host stops calling it, a Freeze switched OFF during the pause starts its
+one-second fade only after the resume, and live grains, the Release hold and
+the Haze, Age and Feed tails resume as well.
+
+Host behaviour, measured with a diagnostic build on a local branch (not merged)
+on 2026-12-16 and 12-18:
+
+- Waveform, mute and plugin bypass: stops calling `process()`, no `reset()`, no
+  `prepareToPlay()` on resume.
+- Ableton Live 12.2.7, device bypass: stops calling `process()` and calls
+  `setProcessing(false)`, which JUCE turns into `reset()`, at the moment of the
+  bypass; no `prepareToPlay()` on resume. This is the operation that showed the
+  bug in performance.
+- Ableton Live, track mute and transport stop: keeps calling `process()`, so the
+  fade runs out during the mute.
+- Neither host called `processBlockBypassed()`. The longest normal gap between
+  calls was 7.6 ms (Live, 44.1 kHz/256) and about 4 ms (Waveform, 48 kHz/128).
+
+User decisions (2026-12-16 to 12-18):
+
+- After a pause, only a Freeze that was ON before the pause and is still ON
+  plays on. Everything else left from before the pause is silenced: live
+  grains, the Release hold, the Haze, Age and Feed tails, and any Freeze
+  switched OFF, or switched ON, during the pause. Parameter values are kept.
+- A pause is detected by `reset()` (a host signal), or by more than
+  max(500 ms, 4 blocks) since the previous block on the high-resolution
+  millisecond counter, measured only when not rendering offline.
+- Accepted limits: a pause shorter than 0.5 s on a host that gives no signal
+  is not detected (the fade plays, as before). A host that keeps processing
+  during a mute is unchanged: a Freeze switched ON during the mute records the
+  input, and a Release hold at maximum carries on.
+
+Commits (one change each; the first five are the user's):
+
+- `fee2d31`: `PluginProcessor` detects the pause (`reset()` flag and the gap).
+- `0f7dd7c`, `54cbd53`, `31048ee`: refactors with identical output: the hold
+  state reset in one function (`resetHoldState()`), stopping a grain in one
+  function (`GrainEngine::deactivate()`), reading the Freeze switches in one
+  function (`isFreezeOn()`).
+- `997c16f`: `SporaEngine::recoverAfterPause()`, called by the processor on the
+  first block after a detected pause, with `FreezeSlots::wasOn()`, `stopNow()`,
+  `finishCopyNow()` and `GrainEngine::killSlot()`, `retargetSlot()`. A slot
+  still copying when the host stopped finishes its copy, and its grains move
+  from the live ring to the slot before the ring is cleared.
+- `eefe6cd` (agent): the probe calls the recovery as the processor does, adds a
+  host type with the `reset()` signal, recovery checks and a cost table.
+  `--no-recover` reproduces the 2026-12-16 numbers exactly.
+- `dd92978` (agent, earlier): MSVC reads the sources as UTF-8 (`/utf-8`), so
+  comments can be written in Japanese; the C4819 warnings are gone.
+
+Checks (agent):
+
+- `SporaGoldenRender --compare`: identical for all ten scenarios after every
+  commit. `SporaProcessorTest` and `SporaMidiMappingTest`: 0 failed.
+  `SporaSelfTest`: 0 failed, except the timing gate "S8 freeze split-copy load
+  (worst block within 25% of the RT budget)", which failed in 2 of 4 runs
+  (worst block 982 us against 667 us) while other programs were running. The
+  code it times is unchanged by this fix.
+- Probe, default parameters, silent input, after the resume (dBFS RMS
+  0-50 ms / 50-250 ms / 250 ms-1 s / 1-3 s):
+  - Freeze switched OFF during a 2.5 s pause: -33.0 / -38.1 / -50.4 / -90.9
+    before, silent now. Live material played up to the pause: -33.1 / -35.7 /
+    -53.6 / -93.5 before, silent now. The same with Release at maximum, Feed 0.6
+    and Haze 0 / Age 0.
+  - Freeze left ON through the pause: -30.5 / -30.3 / -30.7 / -31.9 (before:
+    -28.4 / -32.2 / -30.6 / -31.2).
+  - Freeze switched ON during the pause: silent (before: -31.7 in the first
+    second).
+  - 0.3 s pause with the Freeze switched OFF: the fade plays without a signal
+    (-33.0 / -38.1 / -50.4), silent with the `reset()` signal.
+  - Freeze switched ON 10 ms before the pause (copy in progress) and left ON:
+    plays on, -38.5 / -34.7 / -29.8 / -30.9.
+  - Panic during the pause: the 20 ms Panic fade plays at the resume (peak
+    -27.3 dBFS), then silence; the same as before the fix.
+  - With a -70 dBFS noise floor at the input, the output after the resume is
+    the noise processed by Spora (about -76 dBFS), the same as without Freeze.
+- Cost of one `recoverAfterPause()` call (median / max over 25 runs, us), with
+  the 128-sample block length for comparison: ring only 121 / 307 at 48 kHz
+  (block 2667), 70 / 1109 at 96 kHz (1333), 182 / 949 at 192 kHz (667); all
+  three slots still copying 433 / 2568 at 48 kHz, 966 / 5510 at 96 kHz,
+  1967 / 10386 at 192 kHz. The worst case needs all three Freezes switched ON
+  within about 64 ms of the pause. User decision: acceptable up to 96 kHz;
+  192 kHz is not expected in use.
+
+Checks (user, VST3 built from `997c16f`):
+
+- Waveform on the development PC: Freeze OFF during a bypass of over 1 s,
+  Freeze kept ON, live material before the bypass, Freeze ON during the
+  bypass, a quick bypass (fade plays, the accepted limit), ordinary use, and
+  stopping and restarting the transport: all as expected.
+- Ableton Live 12 on the test PC, with external input: device bypass of over
+  1 s, a quick device bypass (silent, through the `reset()` signal), Freeze
+  kept ON (plays on), Freeze ON during the bypass, live material before the
+  bypass, track mute (as before), ordinary use, and reopening the set: all as
+  expected.
+
+Not checked: Cubase, Studio One, FL Studio, REAPER.
+
+Build status (agent): Release, 0 errors; the only warning is
+`PluginProcessor.cpp:202` C4458 (`playHead` hides a member), as before.
+
 ## 0.1.0 Freeze-after-mute probe and reference renders (local branch)
 
 Date: 2026-12-15

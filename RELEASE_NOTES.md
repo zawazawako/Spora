@@ -1,3 +1,22 @@
+# Unreleased
+
+Fixed:
+
+- After a bypass or mute during which the host stops running Spora, sound from
+  before the pause no longer comes back. A Freeze that was on before the pause
+  and is still on keeps playing; everything else from before the pause is
+  silent, including a Freeze switched off or on during the pause. Settings are
+  kept.
+
+Known limitations:
+
+- In a host that stops running Spora without telling it (for example Waveform),
+  a pause shorter than half a second is not noticed, and a Freeze switched off
+  during it fades out after the pause, as before.
+- In a host that keeps running Spora during a mute (for example a track mute in
+  Ableton Live), a Freeze switched on during the mute records what comes in,
+  and `RELEASE` at maximum keeps holding.
+
 # Spora 0.1.0 beta
 
 First public beta of Spora: a live granular effect that keeps the last few seconds of what you play and turns them into a pitched, worn cloud of grains.
