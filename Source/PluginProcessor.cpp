@@ -15,7 +15,7 @@ SporaAudioProcessor::SporaAudioProcessor()
     int count = 0;
     const auto* descs = spora::SporaEngine::getParamDescs (count);
     for (int i = 0; i < count; ++i)
-        paramValues[(size_t) i] = apvts.getRawParameterValue (descs[i].id);
+        paramValues[static_cast<size_t> (i)] = apvts.getRawParameterValue (descs[i].id);
 }
 
 //==============================================================================
@@ -77,7 +77,7 @@ bool SporaAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) co
 SporaAudioProcessor::InputSource SporaAudioProcessor::getInputSource() const noexcept
 {
     const int index = juce::jlimit (
-        0, 3, juce::roundToInt (paramValues[(size_t) spora::pInputSource]->load (
+        0, 3, juce::roundToInt (paramValues[static_cast<size_t> (spora::pInputSource)]->load (
                    std::memory_order_relaxed)));
     return static_cast<InputSource> (index);
 }
@@ -126,7 +126,7 @@ void SporaAudioProcessor::routeInput (juce::AudioBuffer<float>& buffer,
     if (standaloneAuto)
     {
         if (autoHoldRemaining > 0)
-            autoHoldRemaining = juce::jmax ((juce::int64) 0,
+            autoHoldRemaining = juce::jmax (static_cast<juce::int64> (0),
                                             autoHoldRemaining - numSamples);
 
         if (autoHoldRemaining == 0)
@@ -211,7 +211,7 @@ void SporaAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
     int count = 0;
     const auto* descs = spora::SporaEngine::getParamDescs (count);
     for (int i = 0; i < count; ++i)
-        engine.setParameter (i, spora::normalizeForEngine (descs[i], paramValues[(size_t) i]->load (std::memory_order_relaxed)));
+        engine.setParameter (i, spora::normalizeForEngine (descs[i], paramValues[static_cast<size_t> (i)]->load (std::memory_order_relaxed)));
 
     // ホストの呼び出しが止まっていたかを判定する
     if (numSamples > 0)
