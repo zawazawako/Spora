@@ -22,7 +22,7 @@ bool hasDigit (const juce::String& text)
 // unchanged from the previous editor.
 juce::String clockSecondsText (float value)
 {
-    const double seconds = 2.0 * std::pow (0.0625 / 2.0, (double) value);
+    const double seconds = 2.0 * std::pow (0.0625 / 2.0, static_cast<double> (value));
     return juce::String (seconds, seconds >= 1.0 ? 2 : 3) + " s";
 }
 
@@ -32,7 +32,7 @@ bool parseClockSeconds (const juce::String& text, float& value)
         return false;
 
     const double seconds = juce::jlimit (0.0625, 2.0, parseNumber (text));
-    value = (float) (std::log (seconds / 2.0) / std::log (0.0625 / 2.0));
+    value = static_cast<float> (std::log (seconds / 2.0) / std::log (0.0625 / 2.0));
     return true;
 }
 
@@ -46,7 +46,7 @@ bool parseSeconds (const juce::String& text, float& value)
     if (! hasDigit (text))
         return false;
 
-    value = (float) parseNumber (text);
+    value = static_cast<float> (parseNumber (text));
     return true;
 }
 
@@ -60,7 +60,7 @@ bool parsePercent (const juce::String& text, float& value)
     if (! hasDigit (text))
         return false;
 
-    value = (float) (parseNumber (text) / 100.0);
+    value = static_cast<float> (parseNumber (text) / 100.0);
     return true;
 }
 } // namespace
@@ -326,7 +326,7 @@ void SporaAudioProcessorEditor::installCustomFormats()
     release.getValueLabel().setCustomFormat (secondsText, parseSeconds);
 
     cloudMacro.getValueLabel().attachToManual (
-        [this] { return percentText ((float) cloudMacro.getSlider().getValue()); },
+        [this] { return percentText (static_cast<float> (cloudMacro.getSlider().getValue())); },
         [this] (float value)
         {
             beginMacroGesture (true);
@@ -336,7 +336,7 @@ void SporaAudioProcessorEditor::installCustomFormats()
         });
 
     characterMacro.getValueLabel().attachToManual (
-        [this] { return percentText ((float) characterMacro.getSlider().getValue()); },
+        [this] { return percentText (static_cast<float> (characterMacro.getSlider().getValue())); },
         [this] (float value)
         {
             beginMacroGesture (false);
@@ -665,8 +665,8 @@ void SporaAudioProcessorEditor::updateMacroGesture (bool cloud)
     const float startA = cloud ? cloudStartA : characterStartA;
     const float startB = cloud ? cloudStartB : characterStartB;
     const float startMacro = cloud ? cloudStartMacro : characterStartMacro;
-    const float currentMacro = (float) (cloud ? cloudMacro.getSlider().getValue()
-                                              : characterMacro.getSlider().getValue());
+    const float currentMacro = static_cast<float> (cloud ? cloudMacro.getSlider().getValue()
+                                                         : characterMacro.getSlider().getValue());
 
     if (auto* parameter = processorRef.apvts.getParameter (idA))
         parameter->setValueNotifyingHost (spora::macroParameterValue (startA, startMacro, currentMacro));
@@ -735,10 +735,10 @@ void SporaAudioProcessorEditor::refreshPresetList (const juce::String& selectNam
             userHeadingAdded = true;
         }
 
-        presetBox.addItem (entry.name, (int) i + 1);
+        presetBox.addItem (entry.name, static_cast<int> (i) + 1);
 
         if (entry.name.equalsIgnoreCase (selectName))
-            selectedId = (int) i + 1;
+            selectedId = static_cast<int> (i) + 1;
     }
 
     if (selectedId > 0)
@@ -749,18 +749,18 @@ void SporaAudioProcessorEditor::refreshPresetList (const juce::String& selectNam
         presetBox.setSelectedId (0, juce::dontSendNotification);
 
     deletePresetButton.setEnabled (selectedId > 0
-        && ! presetEntries[(size_t) selectedId - 1].factory);
+        && ! presetEntries[static_cast<size_t> (selectedId) - 1].factory);
     rebuildingPresetList = false;
 }
 
 void SporaAudioProcessorEditor::loadSelectedPreset()
 {
     const int index = presetBox.getSelectedId() - 1;
-    if (! juce::isPositiveAndBelow (index, (int) presetEntries.size()))
+    if (! juce::isPositiveAndBelow (index, static_cast<int> (presetEntries.size())))
         return;
 
-    const auto status = processorRef.presetManager.loadPreset (presetEntries[(size_t) index]);
-    deletePresetButton.setEnabled (! presetEntries[(size_t) index].factory);
+    const auto status = processorRef.presetManager.loadPreset (presetEntries[static_cast<size_t> (index)]);
+    deletePresetButton.setEnabled (! presetEntries[static_cast<size_t> (index)].factory);
     setPresetStatus (status.wasOk() ? "LOADED" : status.getErrorMessage(), status.failed());
 }
 
@@ -778,10 +778,10 @@ void SporaAudioProcessorEditor::saveTypedPreset()
 void SporaAudioProcessorEditor::deleteSelectedPreset()
 {
     const int index = presetBox.getSelectedId() - 1;
-    if (! juce::isPositiveAndBelow (index, (int) presetEntries.size()))
+    if (! juce::isPositiveAndBelow (index, static_cast<int> (presetEntries.size())))
         return;
 
-    const auto status = processorRef.presetManager.deleteUserPreset (presetEntries[(size_t) index]);
+    const auto status = processorRef.presetManager.deleteUserPreset (presetEntries[static_cast<size_t> (index)]);
 
     if (status.wasOk())
         refreshPresetList();
