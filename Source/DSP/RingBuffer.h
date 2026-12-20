@@ -57,29 +57,6 @@ public:
             w = 0;
     }
 
-    // Linear interpolation retained for non-grain callers and reference tests.
-    float readLinear (double pos) const noexcept
-    {
-        const int i0 = (int) pos;           // pos is kept in [0, len) by the caller
-        const float frac = (float) (pos - (double) i0);
-        const int i1 = i0 + 1 < len ? i0 + 1 : 0;
-        const float a = data[(size_t) i0];
-        return a + frac * (data[(size_t) i1] - a);
-    }
-
-    // Linear interpolation inside a circular sub-region of this buffer (direction
-    // 0730_1 Freeze loop). Unlike readLinear(), the interpolation guard sample at
-    // the region end wraps to regionStart rather than escaping into the rest of the
-    // four-second snapshot.
-    float readLinearRegion (int regionStart, int regionLength, double localPos) const noexcept
-    {
-        const int i0 = (int) localPos;
-        const float frac = (float) (localPos - (double) i0);
-        const int i1 = i0 + 1 < regionLength ? i0 + 1 : 0;
-        const float a = data[(size_t) wrap (regionStart + i0)];
-        const float b = data[(size_t) wrap (regionStart + i1)];
-        return a + frac * (b - a);
-    }
 
     // Four-point Catmull-Rom interpolation (PLAN §3.4, quality stage 2).
     float readCatmullRom (double pos) const noexcept
