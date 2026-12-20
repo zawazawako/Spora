@@ -8,14 +8,25 @@ class MidiMappingPanel final : public juce::Component, private juce::Timer
 {
 public:
     explicit MidiMappingPanel (StandaloneMidi& m);
-    ~MidiMappingPanel() override { midi.cancelLearn(); setLookAndFeel (nullptr); }
+    ~MidiMappingPanel() override
+    {
+        midi.cancelLearn();
+        setLookAndFeel (nullptr);
+    }
+
     void paint (juce::Graphics& g) override;
     void resized() override;
 private:
     void refreshDevices();
     void update();
     void timerCallback() override;
-    struct Row { juce::Label name, channel, cc; juce::ComboBox mode; juce::TextButton learn, clear; };
+    struct Row
+    {
+        juce::Label name, channel, cc;
+        juce::ComboBox mode;
+        juce::TextButton learn, clear;
+    };
+
     struct RowArea final : juce::Component
     {
         void paint (juce::Graphics& g) override
