@@ -1,17 +1,18 @@
 #include "AgeChain.h"
 
+#include <cmath>
+
 namespace spora
 {
 
+// サンプルレートで決まる係数を求めて、状態を消す
 void AgeChain::prepare (double sampleRate) noexcept
 {
     sr = sampleRate;
 
-    // Ducking envelope attack/release coefficients depend only on sample rate
-    // (not on age), so they are computed once here rather than every block in
-    // setAge() (direction 0710_1 §1: no extra exp()/pow() in the per-block path).
-    attackCoeff  = 1.0f - std::exp (-1.0f / (0.010f * (float) sr));   // 10 ms attack
-    releaseCoeff = 1.0f - std::exp (-1.0f / (0.300f * (float) sr));  // 300 ms release
+    // エンベロープの係数は Age によらないので、ここで 1 回だけ求める
+    attackCoeff  = 1.0f - std::exp (-1.0f / (0.010f * static_cast<float> (sr)));   // 10 ms
+    releaseCoeff = 1.0f - std::exp (-1.0f / (0.300f * static_cast<float> (sr)));  // 300 ms
 
     lpfCoeffSm.reset (sr, 0.020);
     driveGainSm.reset (sr, 0.020);
@@ -22,10 +23,7 @@ void AgeChain::prepare (double sampleRate) noexcept
     reset();
 }
 
-// Clears the LPF memory, the ducking envelope, and the SRR hold state (no DC
-// state lives in this class; the feed-path DC blocker is owned by SporaEngine).
-// Called from SporaEngine::reset() and once the panic fade completes
-// (direction 0709_3 §2; SRR hold state added by direction 0710_2 §3.3).
+// ローパス、エンベロープ、サンプルレートの低減の状態を消す。Age の値は残す
 void AgeChain::reset() noexcept
 {
     lpfStateL = lpfStateR = 0.0f;
@@ -35,7 +33,7 @@ void AgeChain::reset() noexcept
     bypass = wetMixSm.getTargetValue() <= 0.0f;
 }
 
-// Initializes all coefficients without a load-time ramp.
+// 読み込みのときに、係数を平滑化せずに Age の値に合わせる
 void AgeChain::primeAge (float age01) noexcept
 {
     float lpf = 0.0f, drive = 1.0f, hiss = 0.0f, hold = 1.0f, mix = 0.0f;
@@ -48,8 +46,7 @@ void AgeChain::primeAge (float age01) noexcept
     bypass = mix <= 0.0f;
 }
 
-// Recomputes block-rate targets from the age parameter (0..1). pow/exp remain
-// outside the audio inner loop; the resulting coefficients ramp over 20 ms.
+// ブロックごとに Age から係数の目標を求める。係数は 20 ms かけて移る
 void AgeChain::setAge (float age01) noexcept
 {
     float lpf = 0.0f, drive = 1.0f, hiss = 0.0f, hold = 1.0f, mix = 0.0f;
@@ -63,8 +60,7 @@ void AgeChain::setAge (float age01) noexcept
         bypass = false;
 }
 
-// Processes one L/R sample pair in place. rng must be the engine-owned,
-// audio-thread-only generator (PLAN §3.2).
+// L/R の 1 サンプルをその場で処理する。rng はエンジンが持つ、オーディオスレッド専用の乱数
 void AgeChain::processSample (float& l, float& r, juce::Random& rng) noexcept
 {
     if (bypass)
@@ -78,30 +74,22 @@ void AgeChain::processSample (float& l, float& r, juce::Random& rng) noexcept
     const float srrHoldFactor = srrHoldFactorSm.getNextValue();
     const float wetMix = wetMixSm.getNextValue();
 
-    // (1) 1-pole LPF, cutoff swept 20 kHz -> 2.8 kHz (log) with age (PLAN §3.5.1;
-    // floor raised from 1.2 kHz by direction 0710_2 §3.1 so the macro reads less
-    // like "just a lowpass" and leaves room for the saturation/flutter/SRR layers
-    // to carry more of Age's character).
-    // Ducking envelope, tracked from the pre-hiss wet input (direction 0710_1 §1):
-    // asymmetric one-pole, fast attack / slow release, so hiss appears with the
-    // material and lingers slightly rather than chattering.
+    // ヒスの量を、ヒスを足す前のウェットのエンベロープで決める。
+    // アタックを速く、リリースを遅くして、ヒスが音と一緒に出て少し残るようにする
     const float inAbs = std::abs (0.5f * (l + r));
     const float coeff = inAbs > env ? attackCoeff : releaseCoeff;
     env += coeff * (inAbs - env);
     const float hissScale = juce::jlimit (0.0f, 1.0f, env * 8.0f);
 
-    // (1) hiss, independent L/R, injected before the LPF so it darkens with age
-    // instead of sitting above it (direction 0710_1 §1)
+    // 1. ヒス。L と R で別の乱数を使う
     float wl = l + hissAmp * hissScale * (rng.nextFloat() * 2.0f - 1.0f);
     float wr = r + hissAmp * hissScale * (rng.nextFloat() * 2.0f - 1.0f);
 
-    // (2) 1-pole LPF: y = x_in + coeff * (y_prev - x_in)
+    // 2. 1 次のローパス: y = x + coeff * (y_prev - x)
     lpfStateL = wl + lpfCoeff * (lpfStateL - wl);
     lpfStateR = wr + lpfCoeff * (lpfStateR - wr);
 
-    // (3) SRR: fractional-hold sample-rate reduction, after the LPF and before
-    // saturation (PLAN §3.5.3, direction 0710_2 §3.3). L/R share one phase
-    // accumulator so both channels latch on the same sample (no L/R decorrelation).
+    // 3. サンプルレートの低減。L と R で位相を共有し、同じサンプルで値を取り込む
     srrPhase += 1.0f;
     if (srrPhase >= srrHoldFactor)
     {
@@ -110,12 +98,13 @@ void AgeChain::processSample (float& l, float& r, juce::Random& rng) noexcept
         srrHoldR = lpfStateR;
     }
 
-    // (4) tanh saturation with small-signal unity compensation
+    // 4. tanh の飽和。小さい信号でゲインが 1 になるよう、ドライブの逆数を掛ける
     const float processedL = std::tanh (srrHoldL * driveGain) * invDriveGain;
     const float processedR = std::tanh (srrHoldR * driveGain) * invDriveGain;
     l = dryL + (processedL - dryL) * wetMix;
     r = dryR + (processedR - dryR) * wetMix;
 
+    // Age が 0 になって平滑化も終わったら、状態を消して素通しにする
     if (wetMixSm.getTargetValue() <= 0.0f && ! wetMixSm.isSmoothing())
     {
         lpfStateL = lpfStateR = 0.0f;
@@ -126,14 +115,15 @@ void AgeChain::processSample (float& l, float& r, juce::Random& rng) noexcept
     }
 }
 
+// Age から係数の目標を求める。カットオフは 20 kHz から 2.8 kHz まで対数で下げる
 void AgeChain::computeTargets (float age01, float& lpf, float& drive, float& hiss,
-                     float& hold, float& mix) const noexcept
+                               float& hold, float& mix) const noexcept
 {
     const float age = juce::jlimit (0.0f, 1.0f, age01);
     const float cutoffHz = 20000.0f
         * std::pow (2800.0f / 20000.0f, age);
     lpf = std::exp (-2.0f * juce::MathConstants<float>::pi
-                    * cutoffHz / (float) sr);
+                    * cutoffHz / static_cast<float> (sr));
     const float driveDb = 18.0f * std::pow (age, 0.8f);
     drive = juce::Decibels::decibelsToGain (driveDb);
     hiss = juce::Decibels::decibelsToGain (-54.0f)
