@@ -21,7 +21,6 @@ public:
     float processInsert (float x) noexcept;
 
     float watchdogGainMin() const noexcept      { return watchdogMin; }
-    void  resetWatchdogMin() noexcept           { watchdogMin = 1.0f; }
 
 private:
     void primeAge (float age01) noexcept;
@@ -39,7 +38,7 @@ private:
 
     // ウォッチドッグ: リングに書く値のエネルギーを見て、帰還のゲインを下げる
     float watchdogGain = 1.0f;
-    float watchdogMin = 1.0f;        // 最後に戻してからの最小値。テストで使う
+    float watchdogMin = 1.0f;        // resetWatchdog() からの最小値。テストで使う
     float watchdogRmsSq = 0.0f;      // 書き込む値の 2 乗の 1 次平均
     float watchdogRmsCoeff = 0.0f;   // 50 ms
     float watchdogDownCoeff = 0.0f;  // 10 ms。ゲインを下げるとき
