@@ -4,6 +4,7 @@
 
 namespace spora
 {
+// Standalone 版の MIDI Mapping 設定画面。デバイス選択と各パラメータの割り当て一覧を表示する
 class MidiMappingPanel final : public juce::Component, private juce::Timer
 {
 public:

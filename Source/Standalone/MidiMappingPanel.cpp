@@ -3,6 +3,7 @@
 namespace spora
 {
 
+// デバイス選択欄と全対象分の割り当て行を組み立て、10 Hz の監視タイマーを開始する
 MidiMappingPanel::MidiMappingPanel (StandaloneMidi& m) : midi (m)
 {
     addAndMakeVisible (device);
@@ -78,6 +79,7 @@ MidiMappingPanel::MidiMappingPanel (StandaloneMidi& m) : midi (m)
     startTimerHz (10);
 }
 
+// パネル背景とタイトル、表の列見出しを描画する
 void MidiMappingPanel::paint (juce::Graphics& g)
 {
     g.fillAll (electronica::palette().background);
@@ -92,6 +94,7 @@ void MidiMappingPanel::paint (juce::Graphics& g)
     g.drawText ("MODE", 380, 110, 170, 20, juce::Justification::centredLeft);
 }
 
+// 上部バーとスクロール領域、各パラメータ行を配置する
 void MidiMappingPanel::resized()
 {
     device.setBounds (20, 49, getWidth() - 135, 28);
@@ -112,6 +115,7 @@ void MidiMappingPanel::resized()
     }
 }
 
+// デバイス一覧コンボボックスを最新の接続状態で作り直す
 void MidiMappingPanel::refreshDevices()
 {
     deviceList = midi.devices();
@@ -132,6 +136,7 @@ void MidiMappingPanel::refreshDevices()
     device.setSelectedId (selected, juce::dontSendNotification);
 }
 
+// ステータス表示と各行の割り当て内容・ボタン有効状態を現在の状態に合わせる
 void MidiMappingPanel::update()
 {
     const auto notice = midi.status();
@@ -153,6 +158,7 @@ void MidiMappingPanel::update()
     }
 }
 
+// 表示中に状態を更新し、Learn 候補が来たら確定または上書き確認ダイアログを出す
 void MidiMappingPanel::timerCallback()
 {
     if (! isShowing())
