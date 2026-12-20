@@ -3,57 +3,38 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <vector>
 #include <array>
-#include <cmath>
 
 namespace spora
 {
 
-// Wet-bus diffuser (PLAN §3.10; direction 0709_2 + its 2026-07-10 "改訂" note): a small
-// modulated allpass network that smears the grain cloud's raw, grainy edges into a
-// haze/ambience texture, without behaving like a full reverb. It sits right after
-// GrainEngine::renderAdd (post wow/flutter) and before AgeChain in SporaEngine::process()
-// - the revised signal order established once AgeChain already existed: grain synthesis
-// -> HazeDiffuser -> AgeChain -> feed split -> panic fade -> mix.
+// Haze。グレインの粒の輪郭をぼかす、変調つきのオールパスの網。リバーブほどには広げない。
+// SporaEngine では、グレインの合成のあと、AgeChain の前に置く。
 //
-// Topology (per channel): 4 Schroeder allpass stages in series (g = 0.6), delays
-// 7.9 / 11.3 / 16.7 / 23.1 ms for L, each x1.07 for R (decorrelation). Stages 2 and 4
-// (the 11.3 ms and 23.1 ms taps) are modulated +/-0.4 ms by a shared 0.13 Hz sine LFO;
-// L and R sample that LFO 90 degrees apart for further decorrelation and to avoid
-// metallic, static-sounding resonances. The two channels' outputs cross-feed into each
-// other's input (Lout -> R, Rout -> L) through a 1-pole 3.5 kHz lowpass + tanh soft
-// clip, gain fb = 0.55 + 0.33*haze (capped 0.88). The cross feedback is one sample
-// delayed (built from the *previous* sample's stage outputs), so the network has no
-// same-sample algebraic loop.
+// 各チャンネルに、g = 0.6 のオールパスを 4 段直列に置く。遅延は L が 7.9、11.3、16.7、23.1 ms で、R はその 1.07 倍。
+// 2 段目と 4 段目の遅延を、0.13 Hz のサイン波で ±0.4 ms 揺らす。L と R で位相を 90 度ずらし、金属的な響きを避ける。
+// 両チャンネルの出力は、3.5 kHz の 1 次ローパスと tanh を通して、相手の入力に戻す。
+// 帰還のゲインは 0.55 + 0.33 × Haze で、上限は 0.88。帰還は 1 サンプル遅らせるので、同じサンプルの中でループにならない。
 //
-// A 20 ms lifecycle ramp makes automation clickless. Once a ramp to haze=0 completes,
-// the network is cleared and fully bypassed (no buffer read/write); a later re-enable
-// therefore cannot revive stale delayed material. All delay buffers are allocated in
-// prepare(); this class is juce_audio_processors-free per PLAN §2.0.
+// Haze を 0 にしてフェードが終わったら、網を消して素通しにする。あとで Haze を上げても、古い音は出てこない。
+// 遅延のバッファは prepare() だけで確保する
 class HazeDiffuser
 {
 public:
     void prepare (double sampleRate);
-
     void reset() noexcept;
-
     void clearNetwork() noexcept;
-
     void primeHaze (float haze01) noexcept;
-
     void setHaze (float haze01) noexcept;
-
     void processSample (float& wetL, float& wetR) noexcept;
 
 private:
-    // Single Schroeder allpass delay line: y = -g*x + z^-D[x], buffer[w] = x + g*y.
-    // Owns its own circular buffer (allocated in prepare()); no dynamic allocation
-    // once prepared.
+    // シュレーダーのオールパス 1 段: y = -g*x + z^-D[x]、buffer[w] = x + g*y
     struct AllpassStage
     {
         void prepare (int lengthSamples)
         {
             len = juce::jmax (1, lengthSamples);
-            buffer.assign ((size_t) len, 0.0f);
+            buffer.assign (static_cast<size_t> (len), 0.0f);
             writeIdx = 0;
         }
 
@@ -63,36 +44,35 @@ private:
             writeIdx = 0;
         }
 
-        // fixed integer-sample delay (unmodulated stages 1 and 3)
+        // 整数サンプルの固定の遅延。1 段目と 3 段目
         float processFixed (float x, int delaySamples, float g) noexcept
         {
             int readIdx = writeIdx - delaySamples;
             while (readIdx < 0)    readIdx += len;
             while (readIdx >= len) readIdx -= len;
 
-            const float delayed = buffer[(size_t) readIdx];
+            const float delayed = buffer[static_cast<size_t> (readIdx)];
             const float y = -g * x + delayed;
-            buffer[(size_t) writeIdx] = x + g * y;
+            buffer[static_cast<size_t> (writeIdx)] = x + g * y;
             if (++writeIdx >= len) writeIdx = 0;
             return y;
         }
 
-        // fractional, time-varying delay (modulated stages 2 and 4); linearly
-        // interpolated read, per the direction ("変調遅延の読み出しは線形補間")
+        // 小数サンプルの、時間で変わる遅延。2 段目と 4 段目。読み出しは線形補間
         float processModulated (float x, float delaySamplesFrac, float g) noexcept
         {
-            double readPos = (double) writeIdx - (double) delaySamplesFrac;
-            while (readPos < 0.0)           readPos += (double) len;
-            while (readPos >= (double) len) readPos -= (double) len;
+            double readPos = static_cast<double> (writeIdx) - static_cast<double> (delaySamplesFrac);
+            while (readPos < 0.0)                        readPos += static_cast<double> (len);
+            while (readPos >= static_cast<double> (len)) readPos -= static_cast<double> (len);
 
-            const int i0 = (int) readPos;
-            const float frac = (float) (readPos - (double) i0);
+            const int i0 = static_cast<int> (readPos);
+            const float frac = static_cast<float> (readPos - static_cast<double> (i0));
             const int i1 = i0 + 1 < len ? i0 + 1 : 0;
-            const float a = buffer[(size_t) i0];
-            const float delayed = a + frac * (buffer[(size_t) i1] - a);
+            const float a = buffer[static_cast<size_t> (i0)];
+            const float delayed = a + frac * (buffer[static_cast<size_t> (i1)] - a);
 
             const float y = -g * x + delayed;
-            buffer[(size_t) writeIdx] = x + g * y;
+            buffer[static_cast<size_t> (writeIdx)] = x + g * y;
             if (++writeIdx >= len) writeIdx = 0;
             return y;
         }
@@ -113,7 +93,7 @@ private:
 
     double sr = 48000.0;
     bool   bypass = true;
-    bool   needsClear = false;
+    bool   needsClear = false;   // フェードが終わった。次の setHaze() で網を消す
 
     std::array<AllpassStage, 4> stageL, stageR;
     int baseDelaySamplesL[4] {};
@@ -124,12 +104,12 @@ private:
     float  lfoDepthSamples = 0.0f;
 
     float lpfCoeff = 0.0f;
-    float lpfStateFromL = 0.0f, lpfStateFromR = 0.0f;   // cross-fb LPF, one state per direction
-    float fbToL = 0.0f, fbToR = 0.0f;                   // one-sample-delayed cross feedback
+    float lpfStateFromL = 0.0f, lpfStateFromR = 0.0f;   // 帰還のローパス。向きごとに 1 つ
+    float fbToL = 0.0f, fbToR = 0.0f;                   // 1 サンプル遅れの帰還
 
     float fbTarget = 0.0f;
     float mTarget = 0.0f;
-    juce::SmoothedValue<float> mSmoothed;   // output blend, 20 ms ramp
+    juce::SmoothedValue<float> mSmoothed;   // 出力のミックス。20 ms で移る
     juce::SmoothedValue<float> fbGainSmoothed;
 };
 

@@ -1,16 +1,17 @@
 #include "HazeDiffuser.h"
 
+#include <cmath>
+
 namespace spora
 {
 
+// 遅延のバッファを確保し、係数を求めて、網を消す
 void HazeDiffuser::prepare (double sampleRate)
 {
     sr = sampleRate;
 
-    // Headroom (ms) added on top of the (possibly modulated) delay so the
-    // interpolated read never runs into the write pointer. Generous on purpose -
-    // these buffers are small (tens of KB even at 96 kHz), so there is no reason to
-    // size them tightly.
+    // 変調した遅延でも、補間の読み出しが書き込み位置に届かないよう、遅延に余裕を足す。
+    // バッファは 96 kHz でも数十 KB なので、多めに取る
     constexpr double marginMs = 2.0;
 
     for (int stage = 0; stage < 4; ++stage)
@@ -18,23 +19,23 @@ void HazeDiffuser::prepare (double sampleRate)
         const bool modulated = (stage == 1 || stage == 3);
         const double modMarginMs = modulated ? kLfoDepthMs : 0.0;
 
-        const double msL = kBaseDelayMs[(size_t) stage];
-        const double msR = kBaseDelayMs[(size_t) stage] * kRightScale;
+        const double msL = kBaseDelayMs[static_cast<size_t> (stage)];
+        const double msR = kBaseDelayMs[static_cast<size_t> (stage)] * kRightScale;
 
-        baseDelaySamplesL[stage] = (int) std::lround (msL / 1000.0 * sr);
-        baseDelaySamplesR[stage] = (int) std::lround (msR / 1000.0 * sr);
+        baseDelaySamplesL[stage] = static_cast<int> (std::lround (msL / 1000.0 * sr));
+        baseDelaySamplesR[stage] = static_cast<int> (std::lround (msR / 1000.0 * sr));
 
-        const int lenL = (int) std::lround ((msL + modMarginMs + marginMs) / 1000.0 * sr) + 4;
-        const int lenR = (int) std::lround ((msR + modMarginMs + marginMs) / 1000.0 * sr) + 4;
+        const int lenL = static_cast<int> (std::lround ((msL + modMarginMs + marginMs) / 1000.0 * sr)) + 4;
+        const int lenR = static_cast<int> (std::lround ((msR + modMarginMs + marginMs) / 1000.0 * sr)) + 4;
 
-        stageL[(size_t) stage].prepare (juce::jmax (8, lenL));
-        stageR[(size_t) stage].prepare (juce::jmax (8, lenR));
+        stageL[static_cast<size_t> (stage)].prepare (juce::jmax (8, lenL));
+        stageR[static_cast<size_t> (stage)].prepare (juce::jmax (8, lenR));
     }
 
     lfoPhaseInc = juce::MathConstants<double>::twoPi * kLfoHz / sr;
-    lfoDepthSamples = (float) (kLfoDepthMs / 1000.0 * sr);
+    lfoDepthSamples = static_cast<float> (kLfoDepthMs / 1000.0 * sr);
 
-    lpfCoeff = std::exp (-2.0f * juce::MathConstants<float>::pi * kLpfCutoffHz / (float) sr);
+    lpfCoeff = std::exp (-2.0f * juce::MathConstants<float>::pi * kLpfCutoffHz / static_cast<float> (sr));
 
     mSmoothed.reset (sr, 0.020);
     fbGainSmoothed.reset (sr, 0.020);
@@ -42,10 +43,7 @@ void HazeDiffuser::prepare (double sampleRate)
     reset();
 }
 
-// Clears every delay line, the cross-feedback/LPF state, and the LFO phase. Called
-// from SporaEngine::reset() and once the panic wet-fade completes, at the same
-// point grains.killAll()/ageChain.reset() run (direction 0709_2's revision note).
-// Parameter targets are preserved; only delayed audio state is cleared.
+// 網を消して、素通しにするかを Haze の目標から決め直す。Haze の値は残す
 void HazeDiffuser::reset() noexcept
 {
     clearNetwork();
@@ -53,6 +51,7 @@ void HazeDiffuser::reset() noexcept
     bypass = mSmoothed.getTargetValue() <= 0.0f;
 }
 
+// 遅延線、帰還、ローパス、LFO の位相を消す
 void HazeDiffuser::clearNetwork() noexcept
 {
     for (auto& s : stageL) s.reset();
@@ -63,9 +62,7 @@ void HazeDiffuser::clearNetwork() noexcept
     fbToL = fbToR = 0.0f;
 }
 
-// Sets fb/m from the current haze value immediately, with no 20 ms ramp. Used once
-// from SporaEngine::prepare() (mirrors inputGainSm/mixSm's setCurrentAndTargetValue
-// there) so the diffuser does not fade itself in at plugin load / sample-rate change.
+// 読み込みやサンプルレートの変更でフェードインしないよう、平滑化せずに Haze の値に合わせる
 void HazeDiffuser::primeHaze (float haze01) noexcept
 {
     computeCoeffs (haze01);
@@ -75,15 +72,11 @@ void HazeDiffuser::primeHaze (float haze01) noexcept
     bypass = mTarget <= 0.0f;
 }
 
-// Recomputes fb and mix targets from haze. Both ramp over 20 ms. Must be called
-// once per block - mirrors
-// AgeChain::setAge()'s per-block-only coefficient recompute rule (PLAN §3.5: no
-// extra pow()/exp() in the per-sample path).
+// ブロックごとに Haze から帰還とミックスの目標を求める。どちらも 20 ms かけて移る
 void HazeDiffuser::setHaze (float haze01) noexcept
 {
-    // The fade can finish at any sample. Defer the small buffer clear to this
-    // block-rate entry point rather than doing a multi-buffer fill in the sample
-    // loop. It still happens before a possible re-enable.
+    // フェードはどのサンプルでも終わりうる。複数のバッファを消すのはサンプルのループではなく、
+    // ブロックごとのここで行う。Haze が再び有効になる前に消える
     if (needsClear)
     {
         clearNetwork();
@@ -96,8 +89,7 @@ void HazeDiffuser::setHaze (float haze01) noexcept
         bypass = false;
 }
 
-// Processes one L/R sample pair in place. A zero target keeps processing only
-// until the fade-out reaches zero, then clears and enters hard bypass.
+// L/R の 1 サンプルをその場で処理する。Haze が 0 のときは、フェードが終わるまで処理して、素通しにする
 void HazeDiffuser::processSample (float& wetL, float& wetR) noexcept
 {
     if (bypass)
@@ -106,28 +98,27 @@ void HazeDiffuser::processSample (float& wetL, float& wetR) noexcept
     const float m = mSmoothed.getNextValue();
     const float fbGain = fbGainSmoothed.getNextValue();
 
-    const float lfoL = lfoDepthSamples * (float) std::sin (lfoPhase);
-    const float lfoR = lfoDepthSamples * (float) std::sin (lfoPhase + juce::MathConstants<double>::halfPi);
+    const float lfoL = lfoDepthSamples * static_cast<float> (std::sin (lfoPhase));
+    const float lfoR = lfoDepthSamples * static_cast<float> (std::sin (lfoPhase + juce::MathConstants<double>::halfPi));
     lfoPhase += lfoPhaseInc;
     if (lfoPhase >= juce::MathConstants<double>::twoPi)
         lfoPhase -= juce::MathConstants<double>::twoPi;
 
-    // network input = incoming wet + one-sample-delayed cross feedback
+    // 網の入力は、ウェットと 1 サンプル前の帰還の和
     const float inL = wetL + fbToL;
     const float inR = wetR + fbToR;
 
     float xL = stageL[0].processFixed (inL, baseDelaySamplesL[0], kAllpassG);
-    xL = stageL[1].processModulated (xL, (float) baseDelaySamplesL[1] + lfoL, kAllpassG);
+    xL = stageL[1].processModulated (xL, static_cast<float> (baseDelaySamplesL[1]) + lfoL, kAllpassG);
     xL = stageL[2].processFixed (xL, baseDelaySamplesL[2], kAllpassG);
-    xL = stageL[3].processModulated (xL, (float) baseDelaySamplesL[3] + lfoL, kAllpassG);
+    xL = stageL[3].processModulated (xL, static_cast<float> (baseDelaySamplesL[3]) + lfoL, kAllpassG);
 
     float xR = stageR[0].processFixed (inR, baseDelaySamplesR[0], kAllpassG);
-    xR = stageR[1].processModulated (xR, (float) baseDelaySamplesR[1] + lfoR, kAllpassG);
+    xR = stageR[1].processModulated (xR, static_cast<float> (baseDelaySamplesR[1]) + lfoR, kAllpassG);
     xR = stageR[2].processFixed (xR, baseDelaySamplesR[2], kAllpassG);
-    xR = stageR[3].processModulated (xR, (float) baseDelaySamplesR[3] + lfoR, kAllpassG);
+    xR = stageR[3].processModulated (xR, static_cast<float> (baseDelaySamplesR[3]) + lfoR, kAllpassG);
 
-    // cross feedback: Lout -> LPF -> tanh -> gain -> feeds R next sample, and
-    // symmetrically Rout -> ... -> feeds L next sample (PLAN §3.10)
+    // 帰還: L の出力をローパスと tanh に通してゲインを掛け、次のサンプルで R に入れる。R から L も同じ
     lpfStateFromL = xL + lpfCoeff * (lpfStateFromL - xL);
     lpfStateFromR = xR + lpfCoeff * (lpfStateFromR - xR);
     fbToR = std::tanh (lpfStateFromL) * fbGain;
@@ -136,6 +127,7 @@ void HazeDiffuser::processSample (float& wetL, float& wetR) noexcept
     wetL = wetL * (1.0f - m) + xL * m;
     wetR = wetR * (1.0f - m) + xR * m;
 
+    // フェードが終わったら素通しにする。網を消すのは次の setHaze()
     if (mSmoothed.getTargetValue() <= 0.0f && ! mSmoothed.isSmoothing())
     {
         needsClear = true;
@@ -143,6 +135,7 @@ void HazeDiffuser::processSample (float& wetL, float& wetR) noexcept
     }
 }
 
+// Haze から帰還のゲインとミックスの目標を求める
 void HazeDiffuser::computeCoeffs (float haze01) noexcept
 {
     const float haze = juce::jlimit (0.0f, 1.0f, haze01);
