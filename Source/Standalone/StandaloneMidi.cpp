@@ -23,7 +23,7 @@ StandaloneMidi::StandaloneMidi (SporaAudioProcessor& p, MidiDevices& d, juce::Fi
     if (! file.existsAsFile() && legacy != nullptr)
         migrateLegacy (*legacy);
     load();
-    for (int i = 0; i < int (profiles.size()); ++i)
+    for (int i = 0; i < static_cast<int> (profiles.size()); ++i)
     {
         core.configure (profiles[i].bindings, i);
         if (profiles[i].id == selected)
@@ -39,7 +39,7 @@ StandaloneMidi::~StandaloneMidi()
 {
     stopTimer();
     detach();
-    for (int d = 0; d < int (profiles.size()); ++d)
+    for (int d = 0; d < static_cast<int> (profiles.size()); ++d)
         releaseHolds (d);
     for (int i = 0; i < mapping::parameterCount; ++i)
         processor.apvts.removeParameterListener (mapping::ids[i], this);
@@ -63,14 +63,14 @@ const StandaloneMidi::Profile* StandaloneMidi::profile() const
 
 void StandaloneMidi::detach()
 {
-    for (int i = 0; i < int (profiles.size()); ++i)
+    for (int i = 0; i < static_cast<int> (profiles.size()); ++i)
         if (receivers[i].attached)
             deviceAccess.detach (profiles[i].id, &receivers[i]);
 }
 
 void StandaloneMidi::attach()
 {
-    for (int i = 0; i < int (profiles.size()); ++i)
+    for (int i = 0; i < static_cast<int> (profiles.size()); ++i)
         if (receivers[i].attached)
             deviceAccess.attach (profiles[i].id, &receivers[i]);
 }
@@ -131,7 +131,7 @@ void StandaloneMidi::selectDevice (const juce::String& id)
     if (selected.isNotEmpty() && profile() == nullptr)
         profiles.push_back ({ selected, mapping::emptyBindings() });
     selectedIndex = -1;
-    for (int i = 0; i < int (profiles.size()); ++i)
+    for (int i = 0; i < static_cast<int> (profiles.size()); ++i)
         if (profiles[i].id == selected)
             selectedIndex = i;
     attach();
@@ -142,7 +142,7 @@ void StandaloneMidi::selectDevice (const juce::String& id)
 juce::Array<juce::MidiDeviceInfo> StandaloneMidi::devices()
 {
     auto result = deviceAccess.list();
-    for (int i = 0; i < int (profiles.size()); ++i)
+    for (int i = 0; i < static_cast<int> (profiles.size()); ++i)
     {
         bool present = false;
         for (const auto& d : result)
@@ -159,7 +159,7 @@ void StandaloneMidi::pollDevices()
     const auto available = deviceAccess.list();
     std::array<bool, mapping::deviceCount> enabled {};
     bool changed = false;
-    for (int i = 0; i < int (profiles.size()); ++i)
+    for (int i = 0; i < static_cast<int> (profiles.size()); ++i)
     {
         for (const auto& d : available)
             if (d.identifier == profiles[i].id)
@@ -169,11 +169,11 @@ void StandaloneMidi::pollDevices()
     if (changed)
     {
         detach();
-        for (int i = 0; i < int (profiles.size()); ++i)
+        for (int i = 0; i < static_cast<int> (profiles.size()); ++i)
             if (receivers[i].attached && ! enabled[i])
                 releaseHolds (i);
         configure (true); // discard stale controls; never reopen a port
-        for (int i = 0; i < int (profiles.size()); ++i)
+        for (int i = 0; i < static_cast<int> (profiles.size()); ++i)
         {
             receivers[i].attached = enabled[i];
         }
