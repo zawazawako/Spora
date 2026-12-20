@@ -78,7 +78,7 @@ target_sources(Spora
 target_include_directories(Spora PRIVATE Source)
 
 target_compile_definitions(Spora_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
-target_sources(Spora_Standalone PRIVATE Source/Standalone/StandaloneApp.cpp Source/Standalone/StandaloneMidi.cpp)
+target_sources(Spora_Standalone PRIVATE Source/Standalone/StandaloneApp.cpp Source/Standalone/StandaloneMidi.cpp Source/Standalone/MidiMappingPanel.cpp)
 target_include_directories(Spora_Standalone PRIVATE Source)
 
 target_compile_definitions(Spora
@@ -196,6 +196,7 @@ target_sources(SporaProcessorTest
         Tests/ProcessorTest.cpp
         Tests/StandaloneMidiTest.cpp
         Source/Standalone/StandaloneMidi.cpp
+        Source/Standalone/MidiMappingPanel.cpp
         Source/PluginProcessor.cpp
         Source/PresetManager.cpp
         # StandaloneMidiTest builds a real MidiMappingPanel, which now styles
