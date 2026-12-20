@@ -146,12 +146,12 @@ public:
         else if (mode == Mode::relative)
         {
             if (value == 0 || value == 64) return;
-            next = std::clamp (t.current + float (value < 64 ? value : value - 128) / 127.0f, 0.0f, 1.0f);
+            next = std::clamp (t.current + static_cast<float> (value < 64 ? value : value - 128) / 127.0f, 0.0f, 1.0f);
         }
         // pickup: ノブの位置が今の値に追いつくか、今の値をまたいだら反映を始める
         else
         {
-            const float physical = float (value) / 127.0f;
+            const float physical = static_cast<float> (value) / 127.0f;
             if (! s.caught)
                 s.caught = std::abs (physical - t.current) <= 0.5f / 127.0f
                     || (s.previous >= 0 && (s.previous - t.current) * (physical - t.current) <= 0);
@@ -227,7 +227,7 @@ private:
     // current と seen は受信側が見ている値と世代。owner は最後に動かしたデバイス
     struct Target
     {
-        std::atomic<uint64_t> reference { uint64_t (1) << 32 }, pending { 0 };
+        std::atomic<uint64_t> reference { static_cast<uint64_t> (1) << 32 }, pending { 0 };
         uint32_t seen = 0; float current = 0; int owner = -1;
     };
     // Macro の基準。a と b は動かし始めた時点の 2 つのパラメータ、centre はそのときの Macro の値。
@@ -253,7 +253,7 @@ private:
         t.current = value; t.owner = device;
         uint32_t bits = 0; std::memcpy (&bits, &value, sizeof (bits));
         devices[device].states[i].activeEpoch.store (t.seen);
-        t.pending.store ((uint64_t (t.seen) << 32) | bits);
+        t.pending.store ((static_cast<uint64_t> (t.seen) << 32) | bits);
     }
     // source 以外のデバイスの、この対象の pickup の状態を消す。source が -1 ならすべて
     void resetOthers (int target, int source) noexcept
