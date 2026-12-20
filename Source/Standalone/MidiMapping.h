@@ -63,7 +63,7 @@ inline int packCandidate (int channel, int number, bool note, bool down = false)
 inline Binding candidateBinding (int value) noexcept
 { return { (value >> 8) & 255, (value & 255) - 1, Mode::pickup, (value & (1 << 16)) != 0 }; }
 
-// 受け取った CC とノートを、パラメータの値に変える。Stolon の e55a78f をもとにしている。
+// 受け取った CC とノートを、パラメータの値に変える。Stolon の MIDI Mapping をもとにしている。
 // MIDI Mapping 以外でパラメータが変わるたびに世代 (epoch) を進め、それより前の値は反映しない。
 // AudioDeviceManager はすべての入力のコールバックを直列に呼ぶ。atomic でない状態は、そのコールバックのもの。
 // receive 以外から割り当てや受信側の状態を変えるときは、先に受信をすべて止める。
