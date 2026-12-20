@@ -34,7 +34,7 @@ private:
             for (int i = 0; i < mapping::targetCount; ++i)
             {
                 g.setColour (i % 2 == 0 ? electronica::palette().panel : electronica::palette().panelTint);
-                g.fillRoundedRectangle (20.0f, float (46 * i), float (getWidth() - 40), 42.0f, 5.0f);
+                g.fillRoundedRectangle (20.0f, static_cast<float> (46 * i), static_cast<float> (getWidth() - 40), 42.0f, 5.0f);
             }
         }
     } rowArea;
