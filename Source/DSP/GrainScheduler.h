@@ -38,10 +38,8 @@ public:
     // is absorbed into the T/E interval, not into a probabilistic extra grain).
     int tick (juce::Random& rng) noexcept;
 
-    double periodSamples() const noexcept        { return period; }
     double grainLengthSamples() const noexcept   { return grainLen; }
     double spraySamples() const noexcept         { return spray; }
-    float  expectedPerFire() const noexcept      { return expected; }   // E: grains launched per period T
 
     // sustained overlap density (grains audible at once) used for level compensation.
     // D = E * k, where k = grainLen/period (direction 0709_3 §1).
