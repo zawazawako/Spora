@@ -889,9 +889,7 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
             for (int slot = 0; slot < FreezeSlots::numSlots; ++slot)
             {
                 auto& countdown = freezeMaintenanceCountdown[(size_t) slot];
-                if (isFreezeOn (slot)
-                    && freezeSlots.isSelectable (slot)
-                    && ! freezeSlots.isFading (slot))
+                if (freezeSlots.isHolding (slot))
                 {
                     if (countdown <= 0
                         && grains.activeMaintenanceCount (slot) < 2)

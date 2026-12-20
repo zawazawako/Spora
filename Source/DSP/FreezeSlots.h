@@ -68,6 +68,13 @@ public:
         return st == State::copying || st == State::active || st == State::fading;
     }
 
+    // コピー中か再生中。フェード中は含まない
+    bool isHolding (int slotIdx) const noexcept
+    {
+        const auto st = slots[static_cast<size_t> (slotIdx)].state;
+        return st == State::copying || st == State::active;
+    }
+
     bool isCopying (int slotIdx) const noexcept            { return slots[(size_t) slotIdx].state == State::copying; }
     bool isFading (int slotIdx) const noexcept             { return slots[(size_t) slotIdx].state == State::fading; }
     int  fadeElapsedSamples (int slotIdx) const noexcept   { return slots[(size_t) slotIdx].fadeElapsed; }
