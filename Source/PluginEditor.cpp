@@ -17,9 +17,7 @@ bool hasDigit (const juce::String& text)
     return text.containsAnyOf ("0123456789");
 }
 
-// CLOCK reads as a period in seconds through the scheduler's existing
-// 2.000 s .. 0.0625 s logarithmic mapping. Formula and displayed precision are
-// unchanged from the previous editor.
+// Clock の 0..1 値をスケジューラと同じ 2.000 s〜0.0625 s の対数周期として表示する
 juce::String clockSecondsText (float value)
 {
     const double seconds = 2.0 * std::pow (0.0625 / 2.0, static_cast<double> (value));
@@ -65,6 +63,7 @@ bool parsePercent (const juce::String& text, float& value)
 }
 } // namespace
 
+// 全パネルとコントロールを組み立て、30 Hz の更新タイマーを開始する
 SporaAudioProcessorEditor::SporaAudioProcessorEditor (SporaAudioProcessor& p)
     : AudioProcessorEditor (&p),
       processorRef (p),
@@ -114,12 +113,12 @@ SporaAudioProcessorEditor::SporaAudioProcessorEditor (SporaAudioProcessor& p)
     timerCallback();
 }
 
+// タイマーとリスナーを外し、進行中の Macro ジェスチャがあれば終了する
 SporaAudioProcessorEditor::~SporaAudioProcessorEditor()
 {
     stopTimer();
 
-    // The relays are declared after the knobs and would otherwise be destroyed
-    // while their dials still hold a pointer to them.
+    // 中継リスナーがノブより先に破棄されないよう明示的に外す
     cloudMacro.getSlider().removeMouseListener (&cloudDoubleClick);
     characterMacro.getSlider().removeMouseListener (&characterDoubleClick);
 
@@ -130,7 +129,7 @@ SporaAudioProcessorEditor::~SporaAudioProcessorEditor()
     setLookAndFeel (nullptr);
 }
 
-//==============================================================================
+// ヘッダー内のタイトル、ゲイン、入力選択、Panic、ページ切替、プリセット欄を初期化する
 void SporaAudioProcessorEditor::buildHeader()
 {
     const auto& c = electronica::palette();
@@ -204,10 +203,10 @@ void SporaAudioProcessorEditor::buildHeader()
     headerPanel.addAndMakeVisible (presetStatus);
 }
 
+// 中段の Clock、Texture、Pitch/Chance、Macro コントロールを初期化する
 void SporaAudioProcessorEditor::buildGrain()
 {
-    // Free / Sync is driven through a hidden ComboBox so the pair of buttons
-    // stays a plain two-state control while the parameter keeps its choice type.
+    // Free / Sync は Choice パラメータなので、非表示の ComboBox 経由で 2 ボタンと結ぶ
     for (auto* button : { &freeButton, &syncButton })
     {
         button->setClickingTogglesState (false);
@@ -234,10 +233,6 @@ void SporaAudioProcessorEditor::buildGrain()
     for (auto* knob : { &blur, &haze, &age, &feed, &decay, &release })
         texturePanel.addAndMakeVisible (*knob);
 
-    // Pitch keeps the shipped choice list, order and default (the -5 interval
-    // approved on 2026-07-30 is not revisited by the UI work). Both pages select
-    // it through the same five direct nodes; Advanced simply has less room, so
-    // the nodes come out smaller there.
     pitchChancePanel.addAndMakeVisible (pitchChanceDivider);
 
     grainPanel.addAndMakeVisible (cloudMacro);
@@ -262,8 +257,7 @@ void SporaAudioProcessorEditor::buildGrain()
     grainPanel.addAndMakeVisible (cloudFootnote);
     grainPanel.addAndMakeVisible (characterFootnote);
 
-    // Easy switches to Free the moment Clock is touched, rather than on page
-    // change (unchanged behaviour).
+    // Easy ページでは Clock を触った瞬間に Free モードへ戻す
     clock.getSlider().onDragStart = [this]
     {
         if (advancedPage || rawValue ("clockSync") < 0.5f)
@@ -278,6 +272,7 @@ void SporaAudioProcessorEditor::buildGrain()
     };
 }
 
+// 下段の Freeze、Blend、レベルメーターを初期化する
 void SporaAudioProcessorEditor::buildBottom()
 {
     constexpr const char* freezeIds[] { "freeze1", "freeze2", "freeze3" };
@@ -312,6 +307,7 @@ void SporaAudioProcessorEditor::buildBottom()
     }
 }
 
+// ノブ下部の補足ラベルに共通の書式を当てる
 void SporaAudioProcessorEditor::configureFootnote (juce::Label& label, const juce::String& text)
 {
     label.setText (text, juce::dontSendNotification);
@@ -320,6 +316,7 @@ void SporaAudioProcessorEditor::configureFootnote (juce::Label& label, const juc
     label.setColour (juce::Label::textColourId, electronica::palette().textSecondary);
 }
 
+// Clock、Release、Macro の表示フォーマットと手入力パースを設定する
 void SporaAudioProcessorEditor::installCustomFormats()
 {
     clock.getValueLabel().setCustomFormat (clockSecondsText, parseClockSeconds);
@@ -345,20 +342,19 @@ void SporaAudioProcessorEditor::installCustomFormats()
             endMacroGesture (false);
         });
 
-    // The manual readouts parse the same way the shared percent format does.
+    // 手動表示の Macro 値も共通のパーセント入力と同じ形式で解釈する
     cloudMacro.getValueLabel().setCustomFormat ({}, parsePercent);
     characterMacro.getValueLabel().setCustomFormat ({}, parsePercent);
 }
 
-//==============================================================================
+// 背景色と粒子装飾を描画する。各パネルの描画はパネル自身が行う
 void SporaAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    // The panels paint themselves; the editor owns the ground and the faint
-    // scatter behind it, whose geometry was resolved in resized().
     g.fillAll (electronica::palette().background);
     decoration.paint (g);
 }
 
+// ウィンドウ全体を上・中・下の 3 段に分け、現在のページに応じて各パネルを配置する
 void SporaAudioProcessorEditor::resized()
 {
     decoration.rebuild (getLocalBounds().toFloat());
@@ -404,6 +400,7 @@ void SporaAudioProcessorEditor::resized()
     layoutLevel (levelPanel.contentArea());
 }
 
+// ヘッダー内の 2 行を配置する
 void SporaAudioProcessorEditor::layoutHeader (juce::Rectangle<int> area)
 {
     auto upper = area.removeFromTop (Metrics::controlHeight * 2 + Layout::headerRowGap);
@@ -431,7 +428,7 @@ void SporaAudioProcessorEditor::layoutHeader (juce::Rectangle<int> area)
     auto source = upper.removeFromRight (Layout::sourceColumnWidth);
     inputSource.setBounds (source.removeFromTop (Metrics::controlHeight));
     source.removeFromTop (Layout::headerRowGap);
-    // Aligned with the Source box rather than its caption.
+    // Source のキャプションではなくコンボボックスの左端に揃える
     monoOut.setBounds (source.removeFromTop (Metrics::controlHeight)
                            .withTrimmedLeft (Layout::sourceCaptionWidth)
                            .withWidth (monoOut.intrinsicWidth (Metrics::controlHeight)));
@@ -450,6 +447,7 @@ void SporaAudioProcessorEditor::layoutHeader (juce::Rectangle<int> area)
     presetBox.setBounds (row);
 }
 
+// Easy ページの中段を配置する
 void SporaAudioProcessorEditor::layoutEasyGrain (juce::Rectangle<int> area)
 {
     auto pitchArea = area.removeFromRight (Layout::easyPitchWidth);
@@ -460,13 +458,11 @@ void SporaAudioProcessorEditor::layoutEasyGrain (juce::Rectangle<int> area)
     auto intervalColumn = inner.removeFromLeft (Layout::easyIntervalWidth);
     inner.removeFromLeft (Metrics::panelGap);
 
-    // A hairline keeps the two controls reading as one process rather than as
-    // unrelated cards (design spec section 13.2).
     pitchChanceDivider.setBounds (inner.removeFromLeft (1)
                                       .withSizeKeepingCentre (1, inner.getHeight() - Metrics::panelGap * 2));
     inner.removeFromLeft (Metrics::panelGap);
 
-    // Top-aligned so the Interval caption sits on the same line as Chance's.
+    // Interval と Chance のキャプション高さを揃えるため上揃えにする
     pitchSelector.setBounds (intervalColumn.removeFromTop (Layout::easySelectorHeight));
     chance.setBounds (inner.withSizeKeepingCentre (
         inner.getWidth(), juce::jmin (inner.getHeight(), Layout::easyKnobUnitHeight)));
@@ -481,10 +477,7 @@ void SporaAudioProcessorEditor::layoutEasyGrain (juce::Rectangle<int> area)
         auto column = area.removeFromLeft (columnWidth);
         area.removeFromLeft (Metrics::panelGap);
 
-        // Caption, dial, readout and the macro's explanation are one block: the
-        // column is taller than the knob needs, and centring the block keeps the
-        // readout and its explanation under the dial rather than pinned to the
-        // panel floor.
+        // ノブと補足ラベルを 1 塊として縦方向の中央に収める
         const auto unitHeight = juce::jmin (column.getHeight() - Layout::footnoteHeight,
                                             Layout::easyKnobUnitHeight);
         auto unit = column.withSizeKeepingCentre (column.getWidth(),
@@ -495,10 +488,10 @@ void SporaAudioProcessorEditor::layoutEasyGrain (juce::Rectangle<int> area)
     }
 }
 
+// Advanced ページの TIME パネルを配置する
 void SporaAudioProcessorEditor::layoutAdvancedTime (juce::Rectangle<int> area)
 {
-    // The mode pair and the Div box sit on the caption/control grid the knobs
-    // use, so their text lines up with CLOCK / BPM / RAND.
+    // モードボタンと Div をノブのキャプション・操作行の高さに揃える
     auto modeColumn = area.removeFromLeft (Layout::advancedModeButtonWidth * 2 + 4);
     modeColumn.removeFromTop (Metrics::captionHeight);
     auto modeRow = modeColumn.removeFromTop (Metrics::controlHeight);
@@ -523,15 +516,16 @@ void SporaAudioProcessorEditor::layoutAdvancedTime (juce::Rectangle<int> area)
     clockRand.setKnobInset (Layout::advancedKnobInset);
 }
 
+// Advanced ページの PITCH パネルを配置する
 void SporaAudioProcessorEditor::layoutAdvancedPitch (juce::Rectangle<int> area)
 {
-    // The selector fills the column: it sizes its own nodes to the room it gets.
     pitchSelector.setBounds (area.removeFromLeft (Layout::advancedIntervalWidth));
     area.removeFromLeft (Metrics::panelGap);
     chance.setBounds (area.removeFromLeft (juce::jmin (area.getWidth(), 140)));
     chance.setKnobInset (Layout::advancedKnobInset);
 }
 
+// Advanced ページの TEXTURE パネルに 6 ノブを均等配置する
 void SporaAudioProcessorEditor::layoutAdvancedTexture (juce::Rectangle<int> area)
 {
     electronica::ParameterKnob* knobs[] { &blur, &haze, &age, &feed, &decay, &release };
@@ -545,6 +539,7 @@ void SporaAudioProcessorEditor::layoutAdvancedTexture (juce::Rectangle<int> area
     }
 }
 
+// 下段左の FREEZE パネルをページに応じて配置する
 void SporaAudioProcessorEditor::layoutFreeze (juce::Rectangle<int> area)
 {
     if (advancedPage)
@@ -574,6 +569,7 @@ void SporaAudioProcessorEditor::layoutFreeze (juce::Rectangle<int> area)
     freezeLevels[0]->setBounds (row);
 }
 
+// 下段中央の BLEND パネルを配置する
 void SporaAudioProcessorEditor::layoutBlend (juce::Rectangle<int> area)
 {
     const auto columnWidth = (area.getWidth() - Metrics::panelGap) / 2;
@@ -582,6 +578,7 @@ void SporaAudioProcessorEditor::layoutBlend (juce::Rectangle<int> area)
     mix.setBounds (area.removeFromLeft (columnWidth));
 }
 
+// 下段右の LEVEL パネルに 3 本のメーターを配置する
 void SporaAudioProcessorEditor::layoutLevel (juce::Rectangle<int> area)
 {
     electronica::LevelMeter* meters[] { &inputMeter, &outputMeterL, &outputMeterR };
@@ -594,7 +591,7 @@ void SporaAudioProcessorEditor::layoutLevel (juce::Rectangle<int> area)
     }
 }
 
-//==============================================================================
+// APVTS から現在のパラメータ実値を読み取る
 float SporaAudioProcessorEditor::rawValue (const char* id) const
 {
     if (auto* value = processorRef.apvts.getRawParameterValue (id))
@@ -603,6 +600,7 @@ float SporaAudioProcessorEditor::rawValue (const char* id) const
     return 0.0f;
 }
 
+// Easy / Advanced ページを切り替えてレイアウトを作り直す
 void SporaAudioProcessorEditor::setAdvancedPage (bool shouldShowAdvanced)
 {
     advancedPage = shouldShowAdvanced;
@@ -613,10 +611,10 @@ void SporaAudioProcessorEditor::setAdvancedPage (bool shouldShowAdvanced)
     repaint();
 }
 
+// 現在のページに合わせて共有コントロールの親パネルと表示状態を切り替える
 void SporaAudioProcessorEditor::updatePageVisibility()
 {
-    // Clock, the pitch selector and Chance appear on both pages, so they move
-    // between the panel that owns them rather than being duplicated.
+    // Clock、Pitch 選択、Chance は複製せず、表示中ページのパネルへ親を付け替える
     (advancedPage ? timePanel : grainPanel).addAndMakeVisible (clock);
     (advancedPage ? pitchPanel : pitchChancePanel).addAndMakeVisible (pitchSelector);
     (advancedPage ? pitchPanel : pitchChancePanel).addAndMakeVisible (chance);
@@ -636,6 +634,7 @@ void SporaAudioProcessorEditor::updatePageVisibility()
     }
 }
 
+// Macro のドラッグ開始時に基準値を記録し、対象 2 パラメータのジェスチャを始める
 void SporaAudioProcessorEditor::beginMacroGesture (bool cloud)
 {
     const char* idA = cloud ? "blur" : "age";
@@ -654,6 +653,7 @@ void SporaAudioProcessorEditor::beginMacroGesture (bool cloud)
     if (auto* parameter = processorRef.apvts.getParameter (idB)) parameter->beginChangeGesture();
 }
 
+// Macro の変化分を対象 2 パラメータへ反映する
 void SporaAudioProcessorEditor::updateMacroGesture (bool cloud)
 {
     const bool active = cloud ? cloudGesture : characterGesture;
@@ -674,6 +674,7 @@ void SporaAudioProcessorEditor::updateMacroGesture (bool cloud)
         parameter->setValueNotifyingHost (spora::macroParameterValue (startB, startMacro, currentMacro));
 }
 
+// 対象 2 パラメータのジェスチャを終了する
 void SporaAudioProcessorEditor::endMacroGesture (bool cloud)
 {
     const char* idA = cloud ? "blur" : "age";
@@ -685,6 +686,7 @@ void SporaAudioProcessorEditor::endMacroGesture (bool cloud)
     (cloud ? cloudGesture : characterGesture) = false;
 }
 
+// Macro ダブルクリック時に対象 2 パラメータを既定値へ戻す
 void SporaAudioProcessorEditor::setMacroDefaults (bool cloud)
 {
     const char* idA = cloud ? "blur" : "age";
@@ -707,7 +709,7 @@ void SporaAudioProcessorEditor::setMacroDefaults (bool cloud)
     (cloud ? cloudMacro : characterMacro).getSlider().setValue (0.5 * sum, juce::dontSendNotification);
 }
 
-//==============================================================================
+// PresetManager から一覧を取り直し、プリセット選択欄を再構築する
 void SporaAudioProcessorEditor::refreshPresetList (const juce::String& selectName)
 {
     rebuildingPresetList = true;
@@ -753,6 +755,7 @@ void SporaAudioProcessorEditor::refreshPresetList (const juce::String& selectNam
     rebuildingPresetList = false;
 }
 
+// 選択中のプリセットを読み込む
 void SporaAudioProcessorEditor::loadSelectedPreset()
 {
     const int index = presetBox.getSelectedId() - 1;
@@ -764,6 +767,7 @@ void SporaAudioProcessorEditor::loadSelectedPreset()
     setPresetStatus (status.wasOk() ? "LOADED" : status.getErrorMessage(), status.failed());
 }
 
+// 入力欄の名前でユーザープリセットを保存する
 void SporaAudioProcessorEditor::saveTypedPreset()
 {
     const auto name = presetBox.getText().trim();
@@ -775,6 +779,7 @@ void SporaAudioProcessorEditor::saveTypedPreset()
     setPresetStatus (status.wasOk() ? "SAVED" : status.getErrorMessage(), status.failed());
 }
 
+// 選択中のユーザープリセットを削除する
 void SporaAudioProcessorEditor::deleteSelectedPreset()
 {
     const int index = presetBox.getSelectedId() - 1;
@@ -789,6 +794,7 @@ void SporaAudioProcessorEditor::deleteSelectedPreset()
     setPresetStatus (status.wasOk() ? "DELETED" : status.getErrorMessage(), status.failed());
 }
 
+// プリセット操作の結果メッセージを色つきで表示する
 void SporaAudioProcessorEditor::setPresetStatus (const juce::String& text, bool error)
 {
     const auto& c = electronica::palette();
@@ -796,7 +802,7 @@ void SporaAudioProcessorEditor::setPresetStatus (const juce::String& text, bool 
     presetStatus.setText (text.toUpperCase(), juce::dontSendNotification);
 }
 
-//==============================================================================
+// 全ノブ、ゲインスライダー、Freeze フェーダーの数値表示を更新する
 void SporaAudioProcessorEditor::refreshReadouts()
 {
     electronica::ParameterKnob* knobs[] { &clock, &bpm, &clockRand, &cloudMacro, &characterMacro,
@@ -812,6 +818,7 @@ void SporaAudioProcessorEditor::refreshReadouts()
         fader->refresh();
 }
 
+// 30 Hz でメーター、Sync 有効状態、Macro 表示、Freeze 稼働数、数値表示を更新する
 void SporaAudioProcessorEditor::timerCallback()
 {
     const auto clipped = processorRef.meters.clip.load (std::memory_order_relaxed);

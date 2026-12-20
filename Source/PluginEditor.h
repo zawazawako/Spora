@@ -21,6 +21,7 @@
 #include "UI/Spora/SporaGlyph.h"
 #include "UI/Spora/SporaLayout.h"
 
+// プラグインのメイン UI。Easy / Advanced の 2 ページ切り替えと 30 Hz の表示更新を担う
 class SporaAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                         private juce::Timer
 {
@@ -36,16 +37,13 @@ private:
     using Layout = spora::ui::SporaLayout;
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
 
-    // A hairline that groups the pitch selector with Chance as one process
-    // (design spec section 13.2), drawn as a component so it sits inside the
-    // panel that owns it.
+    // Pitch 選択と Chance ノブを 1 つの区画に見せる縦の区切り線
     struct VerticalRule final : juce::Component
     {
         void paint (juce::Graphics& g) override { g.fillAll (electronica::palette().border); }
     };
 
-    // A macro dial is not one parameter, so it has no attachment to give it a
-    // double-click default; this relays the gesture to the editor instead.
+    // Macro ノブは単一パラメータではないため、ダブルクリックをエディタへ中継する
     struct DoubleClickRelay final : juce::MouseListener
     {
         std::function<void()> action;
@@ -88,11 +86,11 @@ private:
     electronica::ElectronicaLookAndFeel lookAndFeel;
 
     electronica::SectionPanel headerPanel;
-    electronica::SectionPanel grainPanel { "GRAIN" };          // Easy only
-    electronica::SectionPanel pitchChancePanel { "PITCH + CHANCE" }; // Easy, nested
-    electronica::SectionPanel timePanel { "TIME" };            // Advanced
-    electronica::SectionPanel pitchPanel { "PITCH" };          // Advanced
-    electronica::SectionPanel texturePanel { "TEXTURE" };      // Advanced
+    electronica::SectionPanel grainPanel { "GRAIN" };                 // Easy 専用
+    electronica::SectionPanel pitchChancePanel { "PITCH + CHANCE" };  // Easy 内の入れ子区画
+    electronica::SectionPanel timePanel { "TIME" };                   // Advanced 専用
+    electronica::SectionPanel pitchPanel { "PITCH" };                 // Advanced 専用
+    electronica::SectionPanel texturePanel { "TEXTURE" };             // Advanced 専用
     electronica::SectionPanel freezePanel { "FREEZE" };
     electronica::SectionPanel blendPanel { "BLEND" };
     electronica::SectionPanel levelPanel { "LEVEL" };
@@ -129,8 +127,7 @@ private:
 
     electronica::ParameterKnob blur, haze, age, feed, decay, release;
 
-    // One selector serves both pages, reparented on the page switch; Advanced
-    // gets it at a reduced size (user decision 2026-09-10).
+    // Easy と Advanced で 1 つのコンポーネントを共有し、ページ切替時に親パネルを付け替える
     spora::ui::PitchIntervalSelector pitchSelector;
     VerticalRule pitchChanceDivider;
     electronica::ParameterKnob chance;
