@@ -6,10 +6,10 @@ namespace spora
 
 void GrainEngine::prepare()
 {
-    winTable.resize ((size_t) windowSize + 1);
+    winTable.resize (static_cast<size_t> (windowSize) + 1);
     for (int i = 0; i <= windowSize; ++i)
-        winTable[(size_t) i] = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi
-                                                       * (float) i / (float) windowSize);
+        winTable[static_cast<size_t> (i)] = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi
+                                                                    * static_cast<float> (i) / static_cast<float> (windowSize));
     killAll();
 }
 
@@ -61,8 +61,8 @@ bool GrainEngine::spawn (const Grain& g) noexcept
             slot = g;
             slot.active = true;
             ++numActive;
-            if (g.maintenanceSlot >= 0 && g.maintenanceSlot < (int) maintenanceCounts.size())
-                ++maintenanceCounts[(size_t) g.maintenanceSlot];
+            if (g.maintenanceSlot >= 0 && g.maintenanceSlot < static_cast<int> (maintenanceCounts.size()))
+                ++maintenanceCounts[static_cast<size_t> (g.maintenanceSlot)];
             ++spawned;
             if (g.increment < 0.0)
                 ++reversed;
@@ -73,6 +73,11 @@ bool GrainEngine::spawn (const Grain& g) noexcept
     return false;
 }
 
+// 鳴っているグレインを 1 サンプル分 outL、outR に足し、状態を進める。
+// 各グレインは、出したときに決めた自分の読み先から読む。
+// wowOffsetSamples は SporaEngine が持つワウとフラッターの揺れ。読み出す位置にだけ足し、
+// グレイン自身の位置には足さない。すべてのグレインが同じ値を使う。
+// freezeLevelGains はスロットごとの Freeze Level のゲイン
 void GrainEngine::renderAdd (float wowOffsetSamples, const float* freezeLevelGains,
                              float& outL, float& outR) noexcept
 {
@@ -84,18 +89,13 @@ void GrainEngine::renderAdd (float wowOffsetSamples, const float* freezeLevelGai
         if (! g.active)
             continue;
 
-        // Per-grain source (PLAN §3.7, direction 0711_3): live ring or a frozen slot,
-        // decided once at fire time. All sources share the same fixed length (they
-        // are all prepared from the same sample-rate-derived buffer size), so `len`
-        // is read from whichever buffer this grain happens to hold.
         const RingBuffer& src = *g.source;
-        const double bufferLen = (double) src.length();
-        const double len = (double) g.sourceLength;
+        const double bufferLen = static_cast<double> (src.length());
+        const double len = static_cast<double> (g.sourceLength);
 
-        // Decaying live grains and the bounded Freeze maintenance layer must not
-        // spend half their lifetime rising toward the peak. Remap the same lookup
-        // table to a 5% attack / 95% release window; the ordinary symmetric Hann is
-        // retained for every pre-existing path (direction 0730_3).
+        // Decay で減衰するライブのグレインと、Freeze の維持用のグレインは、
+        // 寿命の半分をかけて立ち上がると遅すぎる。同じ表を、5 % で立ち上がり 95 % で減衰する形で読む。
+        // それ以外のグレインは、左右対称のハン窓のまま
         float windowPhase = g.winPhase;
         if (g.fastAttackWindow)
         {
@@ -106,10 +106,8 @@ void GrainEngine::renderAdd (float wowOffsetSamples, const float* freezeLevelGai
         }
         const float w = window (windowPhase);
 
-        // wow: shared LFO offset applied only to the read tap, not to the grain's own
-        // advancing state (PLAN §3.5, direction 0709_3 §2). The offset magnitude is
-        // small (<= a few ms) relative to the buffer length, so a single wrap suffices.
-        double readAtLocal = g.readPos + (double) wowOffsetSamples;
+        // ワウの揺れは数 ms 以下で、範囲の長さより十分小さいので、折り返しは 1 回でよい
+        double readAtLocal = g.readPos + static_cast<double> (wowOffsetSamples);
         if (readAtLocal < 0.0)
             readAtLocal += len;
         else if (readAtLocal >= len)
@@ -124,7 +122,7 @@ void GrainEngine::renderAdd (float wowOffsetSamples, const float* freezeLevelGai
         outL += s * g.ampL;
         outR += s * g.ampR;
 
-        g.readPos += g.increment;               // increment < 0 for reverse grains
+        g.readPos += g.increment;
         if (g.readPos >= len)
             g.readPos -= len;
         else if (g.readPos < 0.0)
