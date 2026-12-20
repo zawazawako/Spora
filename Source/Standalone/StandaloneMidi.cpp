@@ -1,4 +1,5 @@
 #include "StandaloneMidi.h"
+#include <optional>
 
 namespace spora
 {
@@ -248,6 +249,33 @@ void StandaloneMidi::releaseHolds (int device)
 
 // 設定ファイルの読み書きと、古い形式からの移行。メッセージスレッドだけで使い、
 // MIDI とオーディオの経路ではファイルを扱わない
+namespace
+{
+// 設定ファイルに書くモードの名前。relative は古い名前のまま
+const char* modeToString (mapping::Mode mode)
+{
+    switch (mode)
+    {
+        case mapping::Mode::pickup:   return "pickup";
+        case mapping::Mode::relative: return "relativeTwosComplement";
+        case mapping::Mode::hold:     return "hold";
+        case mapping::Mode::toggle:   return "toggle";
+        case mapping::Mode::press:    return "press";
+    }
+    return "press";
+}
+
+// 設定ファイルのモードの名前を読む。知らない名前なら空を返す
+std::optional<mapping::Mode> modeFromString (const juce::String& text)
+{
+    for (const auto mode : { mapping::Mode::pickup, mapping::Mode::relative, mapping::Mode::hold,
+                             mapping::Mode::toggle, mapping::Mode::press })
+        if (text == modeToString (mode))
+            return mode;
+    return std::nullopt;
+}
+} // namespace
+
 void StandaloneMidi::load()
 {
     if (! file.existsAsFile()) return;
@@ -274,17 +302,15 @@ void StandaloneMidi::load()
         Profile p { id, mapping::emptyBindings() };
         for (auto* entry : item->getChildIterator())
         {
-            const auto mode = entry->getStringAttribute ("mode");
+            const auto mode = modeFromString (entry->getStringAttribute ("mode"));
             const auto noteText = entry->getStringAttribute ("note", "0");
             if (noteText != "0" && noteText != "1") continue;
-            if (! entry->hasTagName ("Binding") || (mode != "pickup" && mode != "relativeTwosComplement" && mode != "hold" && mode != "toggle" && mode != "press")) continue;
+            if (! entry->hasTagName ("Binding") || ! mode.has_value()) continue;
             // Strict integer parsing: malformed text must not silently become CC0.
             const auto ch = entry->getStringAttribute ("channel"), cc = entry->getStringAttribute ("cc");
             if (ch.isEmpty() || cc.isEmpty() || ! ch.containsOnly ("0123456789") || ! cc.containsOnly ("0123456789")
                 || ch.length() > 2 || cc.length() > 3) continue;
-            mapping::Binding b { ch.getIntValue(), cc.getIntValue(), mode == "pickup" ? mapping::Mode::pickup : mode == "relativeTwosComplement" ? mapping::Mode::relative
-                : mode == "hold" ? mapping::Mode::hold : mode == "toggle" ? mapping::Mode::toggle : mapping::Mode::press,
-                entry->getBoolAttribute ("note") };
+            mapping::Binding b { ch.getIntValue(), cc.getIntValue(), *mode, entry->getBoolAttribute ("note") };
             if (! mapping::valid (b)) continue;
             bool occupied = false;
             for (const auto& old : p.bindings) if (old.channel == b.channel && old.cc == b.cc && old.note == b.note) occupied = true;
@@ -309,8 +335,7 @@ bool StandaloneMidi::save()
             auto* entry = item->createNewChildElement ("Binding");
             entry->setAttribute ("parameter", mapping::ids[i]); entry->setAttribute ("channel", b.channel);
             entry->setAttribute ("cc", b.cc); entry->setAttribute ("note", b.note);
-            entry->setAttribute ("mode", b.mode == mapping::Mode::pickup ? "pickup" : b.mode == mapping::Mode::relative ? "relativeTwosComplement"
-                : b.mode == mapping::Mode::hold ? "hold" : b.mode == mapping::Mode::toggle ? "toggle" : "press");
+            entry->setAttribute ("mode", modeToString (b.mode));
         }
     }
     if (xml.toString().getNumBytesAsUTF8() > 65536)
