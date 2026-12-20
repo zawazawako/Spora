@@ -160,7 +160,7 @@ void SporaAudioProcessorEditor::buildHeader()
     inputSource.attachTo (processorRef.apvts, "inputSource");
     headerPanel.addAndMakeVisible (inputSource);
 
-    monoAttachment = std::make_unique<ButtonAttachment> (processorRef.apvts, "monoOut", monoOut);
+    monoOut.attachTo (processorRef.apvts, "monoOut");
     headerPanel.addAndMakeVisible (monoOut);
 
     panicButton.setColour (juce::TextButton::buttonColourId, c.dangerSoft);

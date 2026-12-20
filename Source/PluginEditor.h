@@ -149,7 +149,6 @@ private:
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> clockSyncAttachment;
     std::array<std::unique_ptr<ButtonAttachment>, 3> freezeAttachments;
-    std::unique_ptr<ButtonAttachment> monoAttachment;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SporaAudioProcessorEditor)
 };
