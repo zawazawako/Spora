@@ -58,7 +58,12 @@ public:
     bool save();
     uint64_t learnRevision() const { return revision; }
 private:
-    struct Profile { juce::String id; std::array<mapping::Binding, mapping::targetCount> bindings = mapping::emptyBindings(); };
+    struct Profile
+    {
+        juce::String id;
+        std::array<mapping::Binding, mapping::targetCount> bindings = mapping::emptyBindings();
+    };
+
     Profile* profile();
     const Profile* profile() const;
     void load();
