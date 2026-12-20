@@ -97,11 +97,9 @@ float FeedPath::processInsert (float x) noexcept
     lpfState = x + coeff * (lpfState - x);
     const float y = x + (lpfState * loss - x) * mix;
 
+    // Age が 0 になって平滑化も終わったら、状態を消して素通しにする
     if (mixSm.getTargetValue() <= 0.0f && ! mixSm.isSmoothing())
-    {
-        lpfState = 0.0f;
-        bypassed = true;
-    }
+        reset();
     return y;
 }
 
