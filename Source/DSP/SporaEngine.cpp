@@ -813,8 +813,6 @@ void SporaEngine::process (juce::AudioBuffer<float>& io, const juce::MidiBuffer&
         // continue creating maintenance grains.
         if (justTurnedOn)
             freezeMaintenanceCountdown[(size_t) i] = 0;
-        else if (! isFreezeOn (i))
-            freezeMaintenanceCountdown[(size_t) i] = -1;
     }
 
     // Release (PLAN §3.12): release == 0 keeps the pre-0711_1 write/audio behaviour,
